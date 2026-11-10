@@ -406,6 +406,28 @@ class ModuleMainHookInstallerTest {
         Assert.assertTrue(callback.contains("if (proceedAttempted)"))
         Assert.assertTrue(callback.contains("throw throwable"))
         Assert.assertTrue(callback.contains("return chain.proceed()"))
+
+        // Every `chain.proceed()` except the catch-block fallback must be
+        // preceded by `proceedAttempted = true`. The early-return paths used to
+        // skip the flag, so a throwing original method was invoked a second time
+        // by the catch block and its first exception was swallowed.
+        val proceedCount = countOccurrences(callback, "chain.proceed()")
+        val guardedCount = countOccurrences(callback, "proceedAttempted = true")
+        Assert.assertEquals(
+            "every chain.proceed() but the catch fallback must set proceedAttempted",
+            proceedCount - 1,
+            guardedCount,
+        )
+    }
+
+    private fun countOccurrences(source: String, needle: String): Int {
+        var count = 0
+        var index = source.indexOf(needle)
+        while (index >= 0) {
+            count++
+            index = source.indexOf(needle, index + needle.length)
+        }
+        return count
     }
 
     @Test

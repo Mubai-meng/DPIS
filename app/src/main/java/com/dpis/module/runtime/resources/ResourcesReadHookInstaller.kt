@@ -563,6 +563,13 @@ object ResourcesReadHookInstaller {
     }
 
     internal fun recordMetricsSkip(packageName: String?, reason: String?, detail: String?) {
+        // Sampled skip evidence is diagnostics-only. Bail out before building the
+        // sampler key (three concatenations) and before the sampler's map probe:
+        // this runs on every unchanged Resources.getDisplayMetrics read, which is
+        // tens of thousands of calls per scroll session.
+        if (!RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
         val sample =
             HOTPATH_SAMPLER.sample("skip|metrics|" + packageName + "|" + reason, detail)
         if (sample.emit) {
@@ -580,6 +587,9 @@ object ResourcesReadHookInstaller {
         reason: String,
         detail: String,
     ) {
+        if (!RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
         val sample = HOTPATH_SAMPLER.sample(
             "skip|configuration|" + packageName + "|" + reason,
             detail,

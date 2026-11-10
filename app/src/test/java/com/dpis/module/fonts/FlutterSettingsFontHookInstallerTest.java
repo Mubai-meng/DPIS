@@ -130,7 +130,12 @@ public class FlutterSettingsFontHookInstallerTest {
                 assertTrue(source.contains("getDeclaredMethod(\"onViewCreated\", View.class"));
                 assertTrue(source.contains("View.class.getDeclaredMethod(\"onAttachedToWindow\")"));
                 assertTrue(source.contains("Activity.class.getDeclaredMethod(\"onResume\")"));
-                assertTrue(source.contains("viewRootImplClass.getDeclaredMethod(\"performTraversals\")"));
+                // Android 17 changed performTraversals()V to performTraversals(J)V, so the
+                // installer must resolve the overload by shape instead of a fixed signature.
+                assertTrue(source.contains(
+                                "ViewRootImplSignatures.resolvePerformTraversals(viewRootImplClass)"));
+                assertTrue(source.contains(
+                                "DPIS_FONT Flutter view-root scan skipped: performTraversals unavailable"));
                 assertTrue(source.contains("readField(chain.getThisObject(), \"mView\")"));
                 assertTrue(source.contains("scanFlutterViews("));
                 assertTrue(source.contains("installSemanticHooksFromFlutterObject("));

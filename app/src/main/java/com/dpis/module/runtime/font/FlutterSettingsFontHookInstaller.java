@@ -7,6 +7,7 @@ import com.dpis.module.BuildConfig;
 import com.dpis.module.diagnostics.DpisLog;
 import com.dpis.module.fonts.hookdomain.FontHookArbitration;
 import com.dpis.module.runtime.font.FlutterFontManifestTransformer;
+import com.dpis.module.runtime.window.ViewRootImplSignatures;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -923,7 +924,15 @@ public final class FlutterSettingsFontHookInstaller {
         try {
             Class<?> viewRootImplClass = Class.forName("android.view.ViewRootImpl", false,
                     ClassLoader.getSystemClassLoader());
-            Method method = viewRootImplClass.getDeclaredMethod("performTraversals");
+            // Android 17 changed performTraversals() to performTraversals(long); resolve by
+            // shape instead of a fixed signature so the probe still installs on ColorOS 17.
+            Method method = ViewRootImplSignatures.resolvePerformTraversals(viewRootImplClass);
+            if (method == null) {
+                VIEW_ROOT_SCAN_INSTALLED.set(false);
+                DpisLog.i("DPIS_FONT Flutter view-root scan skipped: performTraversals unavailable"
+                        + " for " + packageName);
+                return;
+            }
             final AtomicBoolean viewRootProbeLogged = new AtomicBoolean();
             xposed.hook(method)
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)

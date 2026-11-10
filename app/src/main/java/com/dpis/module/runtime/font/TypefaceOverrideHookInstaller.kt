@@ -49,12 +49,25 @@ object TypefaceOverrideHookInstaller {
     private val INTERNAL_UPDATE: ThreadLocal<Boolean?> =
         ThreadLocal.withInitial<Boolean?>(Supplier { false })
 
+    /**
+     * Replacement typefaces keyed by [Typeface] style. There are only four
+     * styles, and `install` is process-scoped with a single base typeface, so a
+     * four-slot memo covers every lookup. The onDraw hook runs once per frame
+     * per TextView, and `Typeface.create` allocates a new wrapper whenever the
+     * requested style differs from the base style.
+     *
+     * Racing writers are benign: the value is derived only from the immutable
+     * base typeface and the style, so both threads compute the same instance.
+     */
+    private val STYLE_REPLACEMENTS = arrayOfNulls<Typeface>(4)
+
     @JvmStatic
     fun resetForHotReload() {
         installedPid = -1
         LAST_MESSAGES.clear()
         LAST_LOAD_SOURCES.clear()
         LAST_LOAD_TTC_INDICES.clear()
+        STYLE_REPLACEMENTS.fill(null)
     }
 
     @Throws(ReflectiveOperationException::class)
@@ -344,6 +357,24 @@ object TypefaceOverrideHookInstaller {
         explicitStyle: Int?
     ) = TypefaceOverridePolicy.resolveReplacement(baseTypeface, original, explicitStyle)
 
+    /**
+     * Memoized [resolveReplacement] for a fixed style. Only used by the onDraw
+     * hook, which needs the same answer for the same style on every frame.
+     */
+    private fun replacementForStyle(baseTypeface: Typeface?, style: Int): Typeface? {
+        if (baseTypeface == null) {
+            return null
+        }
+        val maskedStyle = style and 0x3
+        val cached = STYLE_REPLACEMENTS[maskedStyle]
+        if (cached != null) {
+            return cached
+        }
+        val replacement = resolveReplacement(baseTypeface, null, maskedStyle) ?: return null
+        STYLE_REPLACEMENTS[maskedStyle] = replacement
+        return replacement
+    }
+
     private fun resolveStyle(originalStyle: Int?, explicitStyle: Int?): Int {
         return TypefaceOverridePolicy.resolveStyle(originalStyle, explicitStyle)
     }
@@ -476,13 +507,22 @@ object TypefaceOverrideHookInstaller {
                 HOOK_ID_TEXTVIEW_ON_DRAW
             )
                 .intercept(Hooker { chain: XposedInterface.Chain? ->
+                    val active = chain!!
                     if (true != INTERNAL_UPDATE.get()) {
-                        val thisObject = chain!!.thisObject
+                        val thisObject = active.thisObject
                         if (thisObject is TextView) {
-                            val replacement = resolveReplacement(
-                                baseTypeface, thisObject.typeface, null
+                            val current = thisObject.typeface
+                            val replacement = replacementForStyle(
+                                baseTypeface, resolveStyle(current?.style, null)
                             )
-                            if (replacement != null) {
+                            // Re-apply only when the TextView is not already
+                            // drawing with our typeface. The previous code
+                            // called setTypeface on every frame, and a style
+                            // that differs from the base style makes
+                            // Typeface.create return a fresh instance, which
+                            // made TextView requestLayout()+invalidate() on
+                            // every draw.
+                            if (replacement != null && replacement !== current) {
                                 applyTextViewTypeface(thisObject, replacement, null)
                                 logReplacementHit(packageName, "TextView.onDraw")
                                 bridgeOverrideAppliedIfChanged(
@@ -491,7 +531,7 @@ object TypefaceOverrideHookInstaller {
                             }
                         }
                     }
-                    chain!!.proceed()
+                    active.proceed()
                 })
             logIfChanged(
                 packageName + ":draw-hook",

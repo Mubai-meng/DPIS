@@ -4,6 +4,7 @@ package com.dpis.module.runtime.resources
 import android.content.res.Configuration
 import android.util.DisplayMetrics
 import com.dpis.module.config.DpisConfigStore
+import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.diagnostics.RuntimeHotPathEvents
 import com.dpis.module.runtime.font.FontScaleOverride
 import com.dpis.module.runtime.font.ResourcesFontScheduler
@@ -264,6 +265,13 @@ internal object ResourcesMetricsRead {
         if (!metricsChanged) {
             return
         }
+        // This is the longest string built on the Resources.getDisplayMetrics
+        // path (around 30 concatenations plus four sub-descriptions). Both
+        // consumers — DpisLog and RuntimeHotPathEvents — are no-ops unless a
+        // capture or verbose logging is active, so do not build it for nothing.
+        if (!RuntimeHotPathEvents.isCaptureOpen() && !DpisLog.isLoggingEnabled()) {
+            return
+        }
         val detail = ("source=ResourcesRead(getDisplayMetrics)"
                 + ", densitySource=" + densitySource
                 + ", densityDpi=" + originalDensityDpi + "->" + metrics.densityDpi
@@ -349,6 +357,9 @@ internal object ResourcesMetricsRead {
         metrics: DisplayMetrics
     ) {
         if (!metricsChanged) {
+            return
+        }
+        if (!RuntimeHotPathEvents.isCaptureOpen() && !DpisLog.isLoggingEnabled()) {
             return
         }
         ResourcesReadHookInstaller.logIfChanged(

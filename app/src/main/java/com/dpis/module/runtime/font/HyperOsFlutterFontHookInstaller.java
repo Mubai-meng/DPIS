@@ -7,6 +7,7 @@ import com.dpis.module.fonts.PublishedFontFileResolver;
 
 import com.dpis.module.BuildConfig;
 import com.dpis.module.diagnostics.DpisLog;
+import com.dpis.module.runtime.window.ViewRootImplSignatures;
 
 import android.annotation.SuppressLint;
 import android.content.res.AssetManager;
@@ -273,7 +274,15 @@ public final class HyperOsFlutterFontHookInstaller {
         try {
             Class<?> viewRootImplClass = Class.forName("android.view.ViewRootImpl", false,
                     ClassLoader.getSystemClassLoader());
-            Method method = viewRootImplClass.getDeclaredMethod("performTraversals");
+            // Android 17 changed performTraversals() to performTraversals(long); resolve by
+            // shape so this probe keeps working on ColorOS 17 as well as HyperOS.
+            Method method = ViewRootImplSignatures.resolvePerformTraversals(viewRootImplClass);
+            if (method == null) {
+                VIEW_ROOT_PROBE_INSTALLED.set(false);
+                DpisLog.i("DPIS_FONT ViewRoot traversal Flutter probe skipped: "
+                        + "performTraversals unavailable for " + packageName);
+                return;
+            }
             xposed.hook(method)
                     .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                     .intercept(chain -> {

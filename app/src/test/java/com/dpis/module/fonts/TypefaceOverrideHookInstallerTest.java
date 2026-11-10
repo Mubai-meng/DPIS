@@ -151,6 +151,12 @@ public final class TypefaceOverrideHookInstallerTest {
         assertTrue(source.contains("getDeclaredMethod(\"onDraw\", Canvas::class.java)"));
         assertTrue(source.contains("TextView.onDraw"));
         assertTrue(source.contains("TextView draw hook ready"));
+        // onDraw runs per frame per TextView. Re-applying unconditionally made
+        // TextView requestLayout()+invalidate() every draw whenever the style
+        // differed from the base typeface, so the hook must skip the steady
+        // state and reuse a memoized replacement.
+        assertTrue(source.contains("replacement !== current"));
+        assertTrue(source.contains("replacementForStyle("));
     }
 
     @Test
