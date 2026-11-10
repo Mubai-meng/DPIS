@@ -47,3 +47,7 @@ docs/private/
 
 # local reference repos/files
 refs/
+
+# Local build artifacts / analysis scratch
+/out/
+/.analysis/

@@ -70,23 +70,37 @@ private val resolvedVersionName = versionNameOverride ?: appVersionName
 private val resolvedVersionCode = versionCodeOverride ?: semVerToVersionCode(appVersionName)
 
 abstract class RenameReleaseApkTask : DefaultTask() {
-    @get:Internal
-    abstract val sourceApk: RegularFileProperty
+    /**
+     * Candidate locations, in priority order. AGP 9.x moved packaged APKs from
+     * build/outputs/apk/<flavor>/<type>/ to build/intermediates/apk/<flavor>/<type>/,
+     * so a single fixed path breaks across AGP versions. The first existing file wins.
+     *
+     * This must be an input. With `@Internal` Gradle never observed the packaged
+     * APK, so the task stayed UP-TO-DATE forever and every rebuild shipped the
+     * APK copied on the first run. `@InputFiles` tolerates the candidates that
+     * do not exist for the current AGP layout.
+     */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourceApks: ConfigurableFileCollection
 
     @get:OutputFile
     abstract val targetApk: RegularFileProperty
 
     @TaskAction
     fun renameApk() {
-        val source = sourceApk.get().asFile
         val target = targetApk.get().asFile
+        val source = sourceApks.files.firstOrNull { it.isFile }
 
-        if (!source.exists()) {
+        if (source == null) {
             if (target.exists()) {
                 logger.lifecycle("Release APK already renamed: ${target.absolutePath}")
                 return
             }
-            throw GradleException("Release APK not found: ${source.absolutePath}")
+            throw GradleException(
+                "Release APK not found. Tried: " +
+                    sourceApks.files.joinToString(", ") { it.absolutePath },
+            )
         }
 
         target.parentFile?.mkdirs()
@@ -284,12 +298,18 @@ val renamedReleaseApkName = "DPIS_${resolvedVersionName}.apk"
 val renamedLegacyApkName = "DPIS_${resolvedVersionName}_legacy.apk"
 
 val renameReleaseApk = tasks.register("renameReleaseApk", RenameReleaseApkTask::class) {
-    sourceApk.set(layout.buildDirectory.file("outputs/apk/modern/release/app-modern-release.apk"))
+    sourceApks.from(
+        layout.buildDirectory.file("intermediates/apk/modern/release/app-modern-release.apk"),
+        layout.buildDirectory.file("outputs/apk/modern/release/app-modern-release.apk"),
+    )
     targetApk.set(layout.buildDirectory.file("outputs/apk/modern/release/$renamedReleaseApkName"))
 }
 
 val renameLegacyApk = tasks.register("renameLegacyApk", RenameReleaseApkTask::class) {
-    sourceApk.set(layout.buildDirectory.file("outputs/apk/legacy/release/app-legacy-release.apk"))
+    sourceApks.from(
+        layout.buildDirectory.file("intermediates/apk/legacy/release/app-legacy-release.apk"),
+        layout.buildDirectory.file("outputs/apk/legacy/release/app-legacy-release.apk"),
+    )
     targetApk.set(layout.buildDirectory.file("outputs/apk/legacy/release/$renamedLegacyApkName"))
 }
 
