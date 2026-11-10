@@ -1,6 +1,7 @@
 package com.dpis.module.runtime.font
 
 import android.text.Spanned
+import android.util.DisplayMetrics
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
@@ -324,6 +325,11 @@ object ForceTextSizeHookRuntime {
         incomingPx: Float,
         outgoingPx: Float
     ) {
+        // Everything below is diagnostic-only; the description is the longest
+        // string built on this path, so do not build it without a consumer.
+        if (!RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
         val detail = currentPxFallbackDetail(
             textView.javaClass.name,
             incomingPx,
@@ -381,6 +387,11 @@ object ForceTextSizeHookRuntime {
         factor: Float,
         targetPercent: Int?
     ) {
+        // Kept is an aggregate-only outcome; skip the description build (and the
+        // TextView.textSize read it needs) when no capture can consume it.
+        if (!RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
         val currentPx = textView.textSize
         val detail = currentPxFallbackDetail(
             textView.javaClass.name,
@@ -664,6 +675,12 @@ object ForceTextSizeHookRuntime {
         hookId: String?,
         eventName: String?
     ) {
+        // Runs on every applied font mutation. The key and message below are
+        // nine concatenations plus a ConcurrentHashMap write, and bridgeLog()
+        // throws the result away unless logging is on, so check that first.
+        if (!bridgeLogEnabled(xposed)) {
+            return
+        }
         bridgeLogIfChanged(
             xposed,
             buildBridgeLogKey(packageName, hookId),
@@ -671,7 +688,13 @@ object ForceTextSizeHookRuntime {
         )
     }
 
+    private fun bridgeLogEnabled(xposed: XposedInterface?): Boolean =
+        xposed != null && (BuildConfig.DEBUG || DpisLog.isLoggingEnabled())
+
     private fun bridgeLogIfChanged(xposed: XposedInterface?, key: String?, message: String) {
+        if (!bridgeLogEnabled(xposed)) {
+            return
+        }
         val previous = LAST_MESSAGES.put(key, message)
         if (message != previous) {
             bridgeLog(xposed, message)
@@ -877,16 +900,37 @@ object ForceTextSizeHookRuntime {
         )
     }
 
+    /**
+     * Variant for callers that already hold a `DisplayMetrics` instance.
+     *
+     * `TextView.resources.displayMetrics` re-enters the DPIS
+     * `Resources.getDisplayMetrics` hook, so re-reading it inside this helper
+     * would double the metrics work of every `TextView.setTextSize` call.
+     */
+    internal fun isSpAlreadyCoveredByScaledDensity(
+        metrics: DisplayMetrics?,
+        factor: Float,
+    ): Boolean {
+        if (metrics == null) {
+            return false
+        }
+        return FontFieldRewriteMath.isSpAlreadyCoveredByScaledDensity(
+            metrics.density,
+            metrics.scaledDensity,
+            factor,
+        )
+    }
+
     private fun isVerboseFontLogsEnabled(store: DpisConfigStore?): Boolean {
         return store != null && store.isFontDebugOverlayEnabled
     }
 
     private fun bridgeLog(xposed: XposedInterface?, message: String?) {
-        if (xposed == null || (!BuildConfig.DEBUG && !DpisLog.isLoggingEnabled())) {
+        if (!bridgeLogEnabled(xposed)) {
             return
         }
         try {
-            xposed.log(Log.INFO, DpisLog.TAG, BRIDGE_LOG_PREFIX + message)
+            xposed!!.log(Log.INFO, DpisLog.TAG, BRIDGE_LOG_PREFIX + message)
         } catch (ignored: Throwable) {
             // Bridge evidence must not affect target app behavior.
         }

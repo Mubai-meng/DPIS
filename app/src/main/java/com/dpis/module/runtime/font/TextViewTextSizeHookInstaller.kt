@@ -57,8 +57,12 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (thisObject !is TextView) {
                         return@Hooker chain.proceed()
                     }
+                    // TextView.resources.displayMetrics re-enters the DPIS
+                    // Resources.getDisplayMetrics hook, so read it once per
+                    // invocation and share it with the branches below.
+                    val displayMetrics = thisObject.resources.displayMetrics
                     val originalPx = toPx(
-                        unit, size, thisObject.resources.displayMetrics
+                        unit, size, displayMetrics
                     )
                     if (ForceTextSizeHookRuntime.shouldKeepCurrentTextViewTarget(thisObject, originalPx, factor)) {
                         RuntimeHotPathEvents.kept(
@@ -92,17 +96,16 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     }
                     if (unit == TypedValue.COMPLEX_UNIT_SP
                         && ForceTextSizeHookRuntime.isSpAlreadyCoveredByScaledDensity(
-                            thisObject,
+                            displayMetrics,
                             factor
                         )
                     ) {
-                        val metrics = thisObject.resources.displayMetrics
                         RuntimeHotPathEvents.skipped(
                             packageName,
                             "textview_sp_rewrite",
                             ("reason=scaled_density_at_target, view=" + thisObject.javaClass.name
-                                    + ", density=" + metrics.density
-                                    + ", scaledDensity=" + metrics.scaledDensity
+                                    + ", density=" + displayMetrics.density
+                                    + ", scaledDensity=" + displayMetrics.scaledDensity
                                     + ", px=" + originalPx
                                     + ", factor=" + factor
                                     + ", percent=" + targetPercent)
@@ -228,10 +231,11 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (sizeSp <= 0f) {
                         return@Hooker chain.proceed()
                     }
+                    val displayMetrics = thisObject.resources.displayMetrics
                     val originalPx = toPx(
                         TypedValue.COMPLEX_UNIT_SP,
                         sizeSp,
-                        thisObject.resources.displayMetrics
+                        displayMetrics
                     )
                     if (ForceTextSizeHookRuntime.shouldKeepCurrentTextViewTarget(thisObject, originalPx, factor)) {
                         RuntimeHotPathEvents.kept(
@@ -264,17 +268,16 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                         return@Hooker result
                     }
                     if (ForceTextSizeHookRuntime.isSpAlreadyCoveredByScaledDensity(
-                            thisObject,
+                            displayMetrics,
                             factor
                         )
                     ) {
-                        val metrics = thisObject.resources.displayMetrics
                         RuntimeHotPathEvents.skipped(
                             packageName,
                             "textview_sp_rewrite",
                             ("reason=scaled_density_at_target, view=" + thisObject.javaClass.name
-                                    + ", density=" + metrics.density
-                                    + ", scaledDensity=" + metrics.scaledDensity
+                                    + ", density=" + displayMetrics.density
+                                    + ", scaledDensity=" + displayMetrics.scaledDensity
                                     + ", px=" + originalPx
                                     + ", factor=" + factor
                                     + ", percent=" + targetPercent)

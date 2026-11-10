@@ -279,5 +279,26 @@ class ForceTextSizeRegressionReferenceTest {
         )
     }
 
+    @Test
+    fun paintFallbackKeepsStackWalkOffTheUnconditionalApplyPath() {
+        val source = read("src/main/java/com/dpis/module/runtime/font/PaintTextSizeHookInstaller.kt")
+
+        // Capturing the Java stack on every APPLY decision was the dominant cost
+        // of the Paint.setTextSize hook (>7us per call). It must stay behind the
+        // bounded probe / capture gate instead of running unconditionally.
+        val probeGate = source.indexOf("LAYOUT_PROBE_BUDGET.get() > 0")
+        val stackWalk = source.indexOf("Thread.currentThread().stackTrace")
+        assertTrue(probeGate >= 0)
+        assertTrue(stackWalk > probeGate)
+        assertTrue(source.contains("LAYOUT_PROBE_BUDGET.decrementAndGet()"))
+        // Detail descriptions are diagnostics-only; they must not be built when
+        // no capture can consume them.
+        assertTrue(source.contains("RuntimeHotPathEvents.isCaptureOpen()"))
+        assertTrue(source.contains("val detail = if (captureOpen)"))
+        // The single-pass provenance call replaces the three separate lookups.
+        assertTrue(source.contains("PaintProvenanceTracker.resolve("))
+        assertFalse(source.contains("PaintProvenanceTracker.invalidateIfDrifted(thisObject"))
+    }
+
     private fun read(relativePath: String): String = SourceSmokeTestPaths.read(relativePath)
 }

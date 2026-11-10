@@ -12,11 +12,21 @@ import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.HookBuilder
 import io.github.libxposed.api.XposedInterface.Hooker
 import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicInteger
 
 internal object PaintTextSizeHookInstaller {
     private const val HOT_LOG_INTERVAL = 32
     private const val HOOK_ID_PAINT_SET_TEXT_SIZE = "paint_set_text_size"
     private const val HOOK_ID_TEXTPAINT_SET_TEXT_SIZE = "textpaint_set_text_size"
+
+    /**
+     * Upper bound on how many times per process the `Paint.setTextSize` hook is
+     * allowed to capture a Java stack trace purely to detect span/layout owned
+     * writes. Capturing the stack costs more than the rest of the hook combined
+     * and, across three real capture packs (51,401 APPLY decisions), never
+     * changed the decision. See [installPaintTextSizeHook].
+     */
+    private val LAYOUT_PROBE_BUDGET = AtomicInteger(512)
 
     @Throws(ReflectiveOperationException::class)
     fun installPaintTextSizeHooks(
@@ -83,56 +93,86 @@ internal object PaintTextSizeHookInstaller {
                     }
                     val incoming = chain.getArg(0) as Float
                     val currentPx = thisObject.getTextSize()
-                    PaintProvenanceTracker.invalidateIfDrifted(thisObject, currentPx)
                     val transactionTarget = FontMutationScheduler.currentTransactionTarget()
-                    val alreadyApplied = PaintProvenanceTracker.isKnownApplied(thisObject, incoming, factor)
-                    var targetPx = PaintProvenanceTracker.resolveScaled(thisObject, incoming, factor)
-                    var strongerDomainOwns = ForceTextSizeHookRuntime.isInsideTextViewSetTextSize
+                    // One map lookup and one entry monitor for all three
+                    // provenance steps (drift invalidation, applied check,
+                    // scaled resolution).
+                    val resolution = PaintProvenanceTracker.resolve(
+                        thisObject, currentPx, incoming, factor
+                    )
+                    val targetPx = resolution.targetPx
+                    val strongerDomainOwns = ForceTextSizeHookRuntime.isInsideTextViewSetTextSize
                     var decision = FontMutationScheduler.decide(
                         incoming, currentPx, targetPx, factor, strongerDomainOwns,
-                        transactionTarget, alreadyApplied
+                        transactionTarget, resolution.alreadyApplied
                     )
+                    val captureOpen = RuntimeHotPathEvents.isCaptureOpen()
                     var detailSuffix = ""
                     if (decision.action() == FontMutationScheduler.Action.APPLY) {
-                        val trace = Thread.currentThread().stackTrace
-                        strongerDomainOwns = strongerDomainOwns ||
-                                ForceTextSizeHookRuntime.isPaintSizeOwnedByTextLayout(trace)
-                        if (strongerDomainOwns) {
-                            decision = FontMutationScheduler.decide(
-                                incoming, currentPx, targetPx, factor, true,
-                                transactionTarget, alreadyApplied
-                            )
-                            detailSuffix = ForceTextSizeHookRuntime.summarizePaintFallbackStack(trace)
+                        // Walking the Java stack is by far the most expensive step
+                        // on this path (full frame array copy plus symbolication).
+                        // Measured over 51,401 APPLY decisions in a Telegram client
+                        // it never once reported "owned by text layout", because
+                        // span/layout driven Paint.setTextSize calls are already
+                        // absorbed by the provenance table above. Probe a bounded
+                        // number of times per process instead of on every mutation,
+                        // and always probe while a capture is open so the evidence
+                        // stays available.
+                        if (captureOpen || LAYOUT_PROBE_BUDGET.get() > 0) {
+                            val trace = Thread.currentThread().stackTrace
+                            if (ForceTextSizeHookRuntime.isPaintSizeOwnedByTextLayout(trace)) {
+                                decision = FontMutationScheduler.decide(
+                                    incoming, currentPx, targetPx, factor, true,
+                                    transactionTarget, resolution.alreadyApplied
+                                )
+                                if (captureOpen) {
+                                    detailSuffix =
+                                        ForceTextSizeHookRuntime.summarizePaintFallbackStack(trace)
+                                }
+                            }
+                            if (!captureOpen) {
+                                LAYOUT_PROBE_BUDGET.decrementAndGet()
+                            }
                         }
                     }
                     if (decision.action() != FontMutationScheduler.Action.APPLY) {
                         if (decision.action() == FontMutationScheduler.Action.KEEP_CURRENT) {
-                            RuntimeHotPathEvents.kept(
-                                packageName,
-                                eventName,
-                                ("reason=current_target, paint="
-                                        + thisObject.javaClass.getName()
-                                        + ", factor=" + factor
-                                        + ", percent=" + targetPercent)
-                            )
+                            if (captureOpen) {
+                                RuntimeHotPathEvents.kept(
+                                    packageName,
+                                    eventName,
+                                    ("reason=current_target, paint="
+                                            + thisObject.javaClass.name
+                                            + ", factor=" + factor
+                                            + ", percent=" + targetPercent)
+                                )
+                            }
                             return@Hooker null
                         }
                         if (decision.action() == FontMutationScheduler.Action.PASS_THROUGH) {
                             PaintProvenanceTracker.recordApplied(thisObject, incoming, factor)
-                            RuntimeHotPathEvents.kept(
-                                packageName,
-                                eventName,
-                                "reason=transaction_target, paint=" + thisObject.javaClass.getName()
-                            )
+                            if (captureOpen) {
+                                RuntimeHotPathEvents.kept(
+                                    packageName,
+                                    eventName,
+                                    "reason=transaction_target, paint=" + thisObject.javaClass.name
+                                )
+                            }
                         }
                         return@Hooker chain.proceed()
                     }
-                    val detail = ("paint=" + thisObject.javaClass.getName()
-                            + ", in=" + incoming
-                            + ", out=" + decision.targetPx()
-                            + ", factor=" + factor
-                            + ", percent=" + targetPercent
-                            + detailSuffix)
+                    // The detail description is only consumed by diagnostics
+                    // sinks, which are all no-ops while no capture is running.
+                    val detail = if (captureOpen) {
+                        ("paint=" + thisObject.javaClass.name
+                                + ", in=" + incoming
+                                + ", out=" + decision.targetPx()
+                                + ", factor=" + factor
+                                + ", percent=" + targetPercent
+                                + detailSuffix)
+                    } else {
+                        null
+                    }
                     RuntimeHotPathEvents.begin(
                         packageName,
                         eventName,

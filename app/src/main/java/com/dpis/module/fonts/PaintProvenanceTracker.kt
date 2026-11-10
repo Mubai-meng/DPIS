@@ -7,22 +7,67 @@ object PaintProvenanceTracker {
     private const val MAX_SLOTS = 4
     private val entries = Collections.synchronizedMap(WeakHashMap<Any, Entry>())
 
+    /**
+     * Reusable result carrier for [resolve]. One instance per thread keeps the
+     * hot path allocation-free; callers must read it before the next call.
+     */
+    class Resolution {
+        @JvmField
+        var alreadyApplied = false
+        @JvmField
+        var targetPx = 0f
+    }
+
+    private val RESOLUTION: ThreadLocal<Resolution> = ThreadLocal.withInitial { Resolution() }
+
+    /**
+     * Single-pass resolution for the `Paint.setTextSize` hot path.
+     *
+     * The three historical entry points ([invalidateIfDrifted], [isKnownApplied],
+     * [resolveScaled]) each took the `entries` monitor and the entry monitor, so
+     * one `Paint.setTextSize` invocation paid three `WeakHashMap` lookups and
+     * three monitor acquisitions. `Paint.setTextSize` is called more than 100k
+     * times per capture in scroll-heavy apps, so this collapses the work into one
+     * lookup plus one monitor while preserving the exact same ordering of the
+     * three steps (drift invalidation, applied check, scaled resolution).
+     */
+    @JvmStatic
+    fun resolve(
+        paint: Any?,
+        currentPx: Float,
+        incomingPx: Float,
+        factor: Float,
+    ): Resolution {
+        val out = RESOLUTION.get()!!
+        out.alreadyApplied = false
+        out.targetPx = incomingPx
+        if (paint == null) {
+            return out
+        }
+        val scalable = incomingPx > 0f && isScaleFactorActive(factor)
+        // Collections.synchronizedMap already guards this single read.
+        val found = entries[paint]
+        if (found == null && !scalable) {
+            return out
+        }
+        val entry = found ?: getOrCreateEntry(paint)
+        synchronized(entry) {
+            entry.invalidateIfDrifted(currentPx)
+            out.alreadyApplied = entry.isKnownAppliedLocked(incomingPx, factor)
+            // resolveScaled() never touched the entry for a non-positive or
+            // inactive-factor input, so keep that guard to avoid rebasing the
+            // base size on a 0f write.
+            if (scalable) {
+                out.targetPx = entry.resolveScaledLocked(incomingPx, factor)
+            }
+        }
+        return out
+    }
+
     @JvmStatic
     fun isKnownApplied(paint: Any?, incomingPx: Float, factor: Float): Boolean {
         val entry = getEntry(paint) ?: return false
-        synchronized(entry) {
-            repeat(MAX_SLOTS) { slot ->
-                if (FontFieldRewriteMath.isKnownAppliedPaintSize(
-                        incomingPx,
-                        factor,
-                        entry.lastAppliedPxBySlot[slot],
-                        entry.factorAtApplyBySlot[slot]
-                    )
-                ) {
-                    entry.promoteSlot(slot); return true
-                }
-            }; return false
-        }
+        synchronized(entry) { return entry.isKnownAppliedLocked(incomingPx, factor) }
     }
 
     @JvmStatic
@@ -55,7 +100,9 @@ object PaintProvenanceTracker {
     fun snapshotForTest(paint: Any?): Entry? =
         getEntry(paint)?.let { synchronized(it) { Entry(it) } }
 
-    private fun getEntry(paint: Any?): Entry? = paint?.let { synchronized(entries) { entries[it] } }
+    // `entries` is a Collections.synchronizedMap, so each individual get/put is
+    // already guarded; the extra monitor below only makes get+put atomic.
+    private fun getEntry(paint: Any?): Entry? = if (paint == null) null else entries[paint]
     private fun getOrCreateEntry(paint: Any): Entry =
         synchronized(entries) { entries[paint] ?: Entry().also { entries[paint] = it } }
 
@@ -108,7 +155,7 @@ object PaintProvenanceTracker {
                 basePxBySlot[slot] * factor
             )
 
-        private fun isKnownAppliedLocked(px: Float, factor: Float): Boolean {
+        internal fun isKnownAppliedLocked(px: Float, factor: Float): Boolean {
             repeat(MAX_SLOTS) { slot ->
                 if (FontFieldRewriteMath.isKnownAppliedPaintSize(
                         px,

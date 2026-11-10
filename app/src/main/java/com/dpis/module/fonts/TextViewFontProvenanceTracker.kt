@@ -10,6 +10,17 @@ object TextViewFontProvenanceTracker {
 
     private val entries = Collections.synchronizedMap(WeakHashMap<Any, Entry>())
 
+    /**
+     * Hoisted out of [hasStrongerProvenanceForCurrentPxFallback]: that helper is
+     * called from the `TextView.setTextSize` path, and allocating the set per
+     * call was measurable on scroll-heavy apps.
+     */
+    private val STRONGER_SOURCES: Set<Source?> = setOf(
+        Source.RESOURCE_FONT_SCALE,
+        Source.TEXTVIEW_SP_REWRITE,
+        Source.TEXTVIEW_ABSOLUTE_REWRITE,
+    )
+
     @JvmStatic
     fun recordResourcesHandled(textView: Any?, currentPx: Float, factor: Float) {
         if (textView != null && currentPx > 0f && isScaleFactorActive(factor)) record(
@@ -44,11 +55,7 @@ object TextViewFontProvenanceTracker {
                 isSameFactor(
                     it.factorAtApply,
                     factor
-                ) && it.source in setOf(
-                    Source.RESOURCE_FONT_SCALE,
-                    Source.TEXTVIEW_SP_REWRITE,
-                    Source.TEXTVIEW_ABSOLUTE_REWRITE
-                )
+                ) && it.source in STRONGER_SOURCES
             }
         } ?: false
 

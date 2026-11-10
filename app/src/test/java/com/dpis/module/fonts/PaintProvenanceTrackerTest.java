@@ -164,4 +164,62 @@ public class PaintProvenanceTrackerTest {
         assertEquals(22f, entry.basePx, 0.0001f);
     }
 
+    @Test
+    public void resolveMatchesTheSequentialProvenanceCalls() {
+        // Sequential path: the three calls the hot path used to make.
+        Object sequential = new Object();
+        PaintProvenanceTracker.invalidateIfDrifted(sequential, 18f);
+        boolean firstApplied = PaintProvenanceTracker.isKnownApplied(sequential, 18f, 2.0f);
+        float firstTarget = PaintProvenanceTracker.resolveScaled(sequential, 18f, 2.0f);
+        PaintProvenanceTracker.recordApplied(sequential, firstTarget, 2.0f);
+
+        // Single-pass path.
+        Object single = new Object();
+        PaintProvenanceTracker.Resolution first =
+                PaintProvenanceTracker.resolve(single, 18f, 18f, 2.0f);
+        PaintProvenanceTracker.recordApplied(single, first.targetPx, 2.0f);
+
+        assertFalse(firstApplied);
+        assertFalse(first.alreadyApplied);
+        assertEquals(firstTarget, first.targetPx, 0.0001f);
+
+        // Second visit, this time with the already-scaled size on the way in.
+        PaintProvenanceTracker.invalidateIfDrifted(sequential, firstTarget);
+        boolean secondApplied = PaintProvenanceTracker.isKnownApplied(sequential, firstTarget, 2.0f);
+        float secondTarget = PaintProvenanceTracker.resolveScaled(sequential, firstTarget, 2.0f);
+
+        PaintProvenanceTracker.Resolution second =
+                PaintProvenanceTracker.resolve(single, first.targetPx, first.targetPx, 2.0f);
+
+        assertTrue(secondApplied);
+        assertTrue(second.alreadyApplied);
+        assertEquals(secondTarget, second.targetPx, 0.0001f);
+    }
+
+    @Test
+    public void resolveDoesNotRebaseTheEntryOnANonPositiveIncomingSize() {
+        Object paint = new Object();
+
+        PaintProvenanceTracker.resolve(paint, 18f, 18f, 2.0f);
+        PaintProvenanceTracker.Resolution zero =
+                PaintProvenanceTracker.resolve(paint, 18f, 0f, 2.0f);
+
+        assertEquals(0f, zero.targetPx, 0.0001f);
+        PaintProvenanceTracker.Entry entry = PaintProvenanceTracker.snapshotForTest(paint);
+        assertNotNull(entry);
+        assertEquals(18f, entry.basePx, 0.0001f);
+    }
+
+    @Test
+    public void resolveLeavesAnUnknownPaintUntouchedWhenTheFactorIsInactive() {
+        Object paint = new Object();
+
+        PaintProvenanceTracker.Resolution resolution =
+                PaintProvenanceTracker.resolve(paint, 18f, 18f, 1.0f);
+
+        assertFalse(resolution.alreadyApplied);
+        assertEquals(18f, resolution.targetPx, 0.0001f);
+        assertNull(PaintProvenanceTracker.snapshotForTest(paint));
+    }
+
 }

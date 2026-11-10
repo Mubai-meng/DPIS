@@ -51,16 +51,24 @@ try {
                         return@Hooker result
                     }
                     val incomingPx = thisObject.textSize
-                    val detail = ForceTextSizeHookRuntime.currentPxFallbackDetail(
-                        thisObject.javaClass.name,
-                        incomingPx,
-                        ForceTextSizeHookRuntime.expectedCurrentPxFallback(
-                            thisObject,
-                            factor
-                        ),
-                        factor,
-                        targetPercent
-                    )
+                    // expectedCurrentPxFallback() reads TextView.textSize through a
+                    // WeakHashMap and the description below is a 6-part
+                    // concatenation; neither has a consumer without a capture.
+                    val captureOpen = RuntimeHotPathEvents.isCaptureOpen()
+                    val detail: String? = if (captureOpen) {
+                        ForceTextSizeHookRuntime.currentPxFallbackDetail(
+                            thisObject.javaClass.name,
+                            incomingPx,
+                            ForceTextSizeHookRuntime.expectedCurrentPxFallback(
+                                thisObject,
+                                factor
+                            ),
+                            factor,
+                            targetPercent
+                        )
+                    } else {
+                        null
+                    }
                     RuntimeHotPathEvents.begin(
                         packageName,
                         "textview_current_px_fallback",
@@ -79,12 +87,23 @@ try {
                             "TextView attach fallback applied"
                         )
                         if (ForceTextSizeHookRuntime.verboseFontLogsEnabled && DpisLog.isLoggingEnabled()) {
+                            val logDetail = detail
+                                    ?: ForceTextSizeHookRuntime.currentPxFallbackDetail(
+                                        thisObject.javaClass.name,
+                                        incomingPx,
+                                        ForceTextSizeHookRuntime.expectedCurrentPxFallback(
+                                            thisObject,
+                                            factor
+                                        ),
+                                        factor,
+                                        targetPercent
+                                    )
                             ForceTextSizeHookRuntime.logSampled(
                                 ForceTextSizeHookRuntime.buildHotFontLogKey(
                                     packageName,
                                     "textview-attach-" + thisObject.javaClass.name
                                 ),
-                                ("DPIS_FONT TextView attach override: " + detail),
+                                ("DPIS_FONT TextView attach override: " + logDetail),
                                 HOT_LOG_INTERVAL
                             )
                         }
@@ -94,11 +113,13 @@ try {
                             thisObject.context
                         )
                     } else {
-                        RuntimeHotPathEvents.skipped(
-                            packageName,
-                            "textview_current_px_fallback",
-                            "reason=no_change_or_stronger_provenance, " + detail
-                        )
+                        if (captureOpen) {
+                            RuntimeHotPathEvents.skipped(
+                                packageName,
+                                "textview_current_px_fallback",
+                                "reason=no_change_or_stronger_provenance, " + detail
+                            )
+                        }
                     }
                     RuntimeHotPathEvents.end(
                         packageName,
