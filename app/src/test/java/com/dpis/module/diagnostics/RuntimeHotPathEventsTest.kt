@@ -257,6 +257,12 @@ class RuntimeHotPathEventsTest {
 
     @Test
     fun retainsAppliedDisplayMetricsUntilBridgeCanDeliver() {
+        // Hot-path entries short-circuit unless a capture is open, so the
+        // in-process session has to exist before `applied` is meaningful.
+        // RuntimeTransport deliberately stays inactive here: this test covers
+        // the retention path, not the transport path.
+        RuntimeEvents.start("app.getmoshi.android", request())
+
         RuntimeHotPathEvents.applied(
             "app.getmoshi.android",
             "viewport",

@@ -33,6 +33,16 @@ object RuntimeEvents {
         activeSession = null
     }
 
+    /**
+     * Cheap capture gate. A single volatile read in the common "diagnostics
+     * off" case, so hot-path callers can bail out before building any detail
+     * strings, touching [RuntimeHotPathEvents.active], or taking the
+     * ProcessPerformance monitor.
+     */
+    @JvmStatic
+    val isActive: Boolean
+        get() = activeSession != null
+
     @JvmStatic
     fun snapshotForTest(): List<String> = activeSession?.snapshot() ?: emptyList()
 

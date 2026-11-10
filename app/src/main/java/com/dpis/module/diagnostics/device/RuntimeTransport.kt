@@ -3,6 +3,7 @@ package com.dpis.module.diagnostics.device
 import com.dpis.module.diagnostics.ProcessPerformance
 import com.dpis.module.diagnostics.ProcessPerformance.RouteSnapshot
 import com.dpis.module.root.RootAppProcessLauncher.ShellResult
+import com.dpis.module.runtime.probe.SystemPropertyAccess
 import com.dpis.module.runtime.transport.SecureProcessLauncher
 import java.io.BufferedReader
 import java.io.File
@@ -42,6 +43,22 @@ object RuntimeTransport {
     )
     private val WRITER_LOCK = Any()
     private val DROPPED_LINES = AtomicLong()
+
+    /**
+     * `wait`/`notifyAll` live on `java.lang.Object`, not on `kotlin.Any`, so the
+     * cast is unavoidable. Keeping it in one place avoids repeating the
+     * `PLATFORM_CLASS_MAPPED_TO_KOTLIN` warning at every call site. Callers must
+     * already hold [WRITER_LOCK].
+     */
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    private fun notifyWriterWaiters() {
+        (WRITER_LOCK as java.lang.Object).notifyAll()
+    }
+
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+    private fun awaitWriterWaiter(millis: Long) {
+        (WRITER_LOCK as java.lang.Object).wait(millis)
+    }
 
     @Volatile
     private var writerThread: Thread? = null
@@ -379,26 +396,11 @@ object RuntimeTransport {
     }
 
     private fun readSystemProperty(name: String?): String {
-        try {
-            val systemProperties = Class.forName("android.os.SystemProperties")
-            val get = systemProperties.getDeclaredMethod(
-                "get", String::class.java, String::class.java
-            )
-            try {
-                get.isAccessible = true
-            } catch (ignored: RuntimeException) {
-                // LSPosed hosts may already expose the method. Keep the
-                // invocation attempt even when hidden-API access cannot be
-                // relaxed by this process.
-            }
-            val value = get.invoke(null, name, "")
-            return if (value != null) value.toString().trim { it <= ' ' } else ""
-        } catch (ignored: Throwable) {
-            // A target process may be blocked from reading shell_data_file
-            // markers by SELinux. The debug property is therefore the durable
-            // remote-session discovery path and must fail closed silently.
-            return ""
-        }
+        // Resolved once per process by SystemPropertyAccess: this runs on every
+        // remote-session discovery check, which is the capture gate for the
+        // whole hot-path diagnostic path.
+        val value = SystemPropertyAccess.read(name, "") ?: return ""
+        return value.trim { it <= ' ' }
     }
 
     private fun enqueueLine(eventPath: String?, line: String?) {
@@ -418,53 +420,70 @@ object RuntimeTransport {
                 return
             }
             val thread = Thread(Runnable {
-                while (true) {
-                    try {
-                        val first = PENDING_LINES.take()
-                        val batches = LinkedHashMap<String?, StringBuilder>()
-                        appendToBatch(batches, first)
-                        for (i in 1..63) {
-                            val next = PENDING_LINES.poll()
-                            if (next == null) {
-                                break
-                            }
-                            appendToBatch(batches, next)
+                try {
+                    drainPendingLines()
+                } finally {
+                    // The writer has exited. Clearing the reference lets a later
+                    // record() start a new one. Leaving the dead thread here made
+                    // every subsequent line queue up and be dropped at
+                    // MAX_PENDING_LINES, with no writer left to drain it.
+                    synchronized(WRITER_LOCK) {
+                        if (writerThread === Thread.currentThread()) {
+                            writerThread = null
                         }
-                        val batchLineCount = countLines(batches)
-                        synchronized(WRITER_LOCK) {
-                            linesBeingWritten += batchLineCount
-                        }
-                        try {
-                            for (entry in batches.entries) {
-                                try {
-                                    Files.write(
-                                        File(entry.key).toPath(),
-                                        entry.value.toString().toByteArray(StandardCharsets.UTF_8),
-                                        StandardOpenOption.CREATE,
-                                        StandardOpenOption.APPEND
-                                    )
-                                } catch (ignored: IOException) {
-                                    // Runtime diagnostics must never affect hooked app behavior.
-                                } catch (ignored: RuntimeException) {
-                                }
-                            }
-                        } finally {
-                            synchronized(WRITER_LOCK) {
-                                linesBeingWritten -= batchLineCount
-                                (WRITER_LOCK as Object).notifyAll()
-                            }
-                        }
-                    } catch (ignored: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        return@Runnable
-                    } catch (ignored: Throwable) {
-                        // A writer failure must never affect the target process.
+                        notifyWriterWaiters()
                     }
                 }
             }, "DPIS-diagnostic-transport")
             thread.isDaemon = true
             writerThread = thread
             thread.start()
+        }
+    }
+
+    private fun drainPendingLines() {
+        while (true) {
+            try {
+                val first = PENDING_LINES.take()
+                val batches = LinkedHashMap<String?, StringBuilder>()
+                appendToBatch(batches, first)
+                for (i in 1..63) {
+                    val next = PENDING_LINES.poll()
+                    if (next == null) {
+                        break
+                    }
+                    appendToBatch(batches, next)
+                }
+                val batchLineCount = countLines(batches)
+                synchronized(WRITER_LOCK) {
+                    linesBeingWritten += batchLineCount
+                }
+                try {
+                    for (entry in batches.entries) {
+                        try {
+                            Files.write(
+                                File(entry.key).toPath(),
+                                entry.value.toString().toByteArray(StandardCharsets.UTF_8),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.APPEND
+                            )
+                        } catch (ignored: IOException) {
+                            // Runtime diagnostics must never affect hooked app behavior.
+                        } catch (ignored: RuntimeException) {
+                        }
+                    }
+                } finally {
+                    synchronized(WRITER_LOCK) {
+                        linesBeingWritten -= batchLineCount
+                        notifyWriterWaiters()
+                    }
+                }
+            } catch (ignored: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (ignored: Throwable) {
+                // A writer failure must never affect the target process.
+            }
         }
     }
 
@@ -497,7 +516,7 @@ object RuntimeTransport {
                 && System.nanoTime() < deadline
             ) {
                 try {
-                    (WRITER_LOCK as Object).wait(25L)
+                    awaitWriterWaiter(25L)
                 } catch (ignored: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return

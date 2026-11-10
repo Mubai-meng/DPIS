@@ -7,8 +7,15 @@ import com.dpis.module.diagnostics.device.RuntimeTransport
 object DpisLog {
     const val TAG = "DPIS"
 
+    /**
+     * Off until the config store reports the user's choice. Every injection
+     * entry point calls [setLoggingEnabled] with the stored policy, so the
+     * default only decides what happens before that point; defaulting to `true`
+     * made every hooked process emit `Log.println` plus app-sink, timeline and
+     * transport writes for the whole window between attach and policy load.
+     */
     @Volatile
-    private var loggingEnabled = true
+    private var loggingEnabled = false
 
     @Volatile
     private var appLogSink: AppLogSink? = null

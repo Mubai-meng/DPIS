@@ -26,6 +26,22 @@ object RuntimeHotPathEvents {
         begin(packageName, ROUTE_FONT, route, detail)
     }
 
+    /**
+     * Hot-path gate. Callers are on APIs such as Paint.setTextSize,
+     * TextView.setTextSize and Resources.getConfiguration, which run hundreds
+     * to thousands of times per second. When no diagnostic capture is running
+     * every entry below is pure overhead (detail string concatenation, a
+     * ConcurrentHashMap write for the `active` key, and a shared
+     * ProcessPerformance monitor), so bail out before any of it happens.
+     *
+     * `RuntimeEvents.isActive` is checked first because an in-process session
+     * starts there; `RuntimeTransport.isCaptureActive` covers the remote
+     * capture path. Both are a single volatile read in the closed case.
+     */
+    @JvmStatic
+    fun isCaptureOpen(): Boolean =
+        RuntimeEvents.isActive || RuntimeTransport.isCaptureActive
+
     @JvmStatic
     fun begin(
         packageName: String?,
@@ -33,6 +49,7 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isCaptureOpen()) return
         val key = key(packageName, categoryRoute, routeName, detail)
         preparePerformanceSession()
         performance.call(routeName)
@@ -56,6 +73,7 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isCaptureOpen()) return
         preparePerformanceSession()
         // Capture mutation latency before diagnostic publication. The event,
         // transport, and bridge writes below are evidence delivery work, not
@@ -79,6 +97,7 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isCaptureOpen()) return
         preparePerformanceSession()
         RuntimeEvents.recordPerformanceCall(packageName, routeName)
         performance.skipped(routeName, skipReason(detail))
@@ -104,6 +123,7 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isCaptureOpen()) return
         preparePerformanceSession()
         performance.call(routeName)
         performance.kept(routeName)
@@ -173,6 +193,10 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        // Same gate as [begin]: with no capture open there is no ActiveMeasurement
+        // to close, so the key concat, the ConcurrentHashMap remove and the
+        // ProcessPerformance monitor would all be pure overhead.
+        if (!isCaptureOpen()) return
         val key = key(packageName, categoryRoute, routeName, detail)
         val measurement = active.remove(key)
         val durationNs = measurement?.durationNsOr(System.nanoTime()) ?: -1L
