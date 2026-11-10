@@ -25,6 +25,11 @@ import io.github.libxposed.api.XposedInterface
 /**
  * What a system_server method hook does after it is installed.
  * If the original method was already invoked, a later failure is not retried.
+ *
+ * `proceedAttempted` must be set before *every* `proceed()` call, not just the
+ * main one. The catch block below re-proceeds when it believes the original
+ * method was never called, so a missed flag means the hooked method runs twice
+ * and its first exception is swallowed.
  */
 object HookCallback {
     private class Captured(
@@ -46,9 +51,11 @@ object HookCallback {
             val thisObject = chain.thisObject
             val args = chain.args
             if (!source.isSystemServerHooksEnabled()) {
+                proceedAttempted = true
                 return chain.proceed()
             }
             if (EntryRoute.isDisplayManagerInfo(entryName)) {
+                proceedAttempted = true
                 val displayManagerResult = chain.proceed()
                 DisplayManagerInfo.apply(source, entryName, displayManagerResult)
                 return displayManagerResult
@@ -68,6 +75,7 @@ object HookCallback {
                 currentConfiguredPackages,
             )
             if (!shouldInspectHotEntry) {
+                proceedAttempted = true
                 return chain.proceed()
             }
             if (loggingEnabled && HookLogGate.shouldLogInterceptEnter(entryName)) {
@@ -89,6 +97,7 @@ object HookCallback {
                 if (loggingEnabled) {
                     HookLog.logPackageResolveMiss(entryName, contextObject, contextArgs)
                 }
+                proceedAttempted = true
                 return chain.proceed()
             }
             val config = resolvedPackage.config
@@ -101,6 +110,7 @@ object HookCallback {
                         currentConfiguredPackages.size,
                     )
                 }
+                proceedAttempted = true
                 return chain.proceed()
             }
             if (loggingEnabled && resolvedPackage.fallbackFromPackage != null) {
@@ -117,6 +127,7 @@ object HookCallback {
                 if (loggingEnabled) {
                     HookLog.logRelayoutMutationSkip(entryName, packageName, contextObject)
                 }
+                proceedAttempted = true
                 return chain.proceed()
             }
             val before = capture(contextObject, contextArgs)

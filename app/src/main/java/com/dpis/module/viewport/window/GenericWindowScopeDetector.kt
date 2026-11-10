@@ -26,11 +26,11 @@ object GenericWindowScopeDetector : WindowScopeDetector {
     override fun detect(input: WindowScopeInput): WindowScopeDecision? {
         val windowConfiguration = readWindowConfiguration(input.configuration) ?: return null
         val windowingMode = readInt(windowConfiguration, "getWindowingMode")
-        if (windowingMode != null && windowingMode > 1) {
+        if (windowingMode != null && WindowingMode.isWindowed(windowingMode)) {
             return WindowScopeDecision(
                 kind = WindowScopeKind.WINDOW,
-                evidence = WindowScopeEvidence.PLATFORM_WINDOWING_MODE,
-                mode = if (windowingMode == 5) WindowMode.FREEFORM else WindowMode.SPLIT_SCREEN,
+                evidence = WindowingMode.evidenceFor(windowingMode),
+                mode = WindowingMode.classify(windowingMode),
             )
         }
         val bounds = readRect(windowConfiguration, "getBounds")

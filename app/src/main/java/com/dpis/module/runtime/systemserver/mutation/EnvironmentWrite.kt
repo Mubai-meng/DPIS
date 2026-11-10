@@ -121,7 +121,12 @@ object EnvironmentWrite {
 
     @JvmStatic
     fun applyDisplayInfo(displayInfo: Any?, environment: PerAppDisplayEnvironment?): Boolean {
-        val target = environment!!
+        // A null environment is a normal outcome, not a programming error:
+        // DisplayManagerInfo passes the result of
+        // RelativeViewport.resolveMarkerGatedEnvironment, which returns null
+        // when the cross-process marker gate rejects the override. This used to
+        // be `environment!!`, so that gate turned into an NPE in system_server.
+        val target = environment ?: return false
         var changed = false
         if (target.widthPx > 0) {
             changed = changed or Reflection.writeIntField(

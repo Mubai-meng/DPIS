@@ -14,6 +14,15 @@ enum class WindowMode {
     FULLSCREEN,
     FREEFORM,
     SPLIT_SCREEN,
+
+    /**
+     * ColorOS zoom / floating small window. Reported as windowing mode 100, with 101 used
+     * while the same task animates to fullscreen.
+     */
+    SMALL_WINDOW,
+
+    /** ColorOS compact window, reported as windowing mode 120. */
+    COMPACT,
     UNKNOWN,
 }
 
@@ -21,8 +30,9 @@ enum class WindowMode {
 enum class WindowScopeEvidence {
     PLATFORM_WINDOWING_MODE,
     PLATFORM_BOUNDS,
-    COLOROS_TASK_UTILS,
     COLOROS_WINDOWING_MODE,
+    COLOROS_ZOOM_WINDOW,
+    COLOROS_COMPACT_WINDOW,
 }
 
 data class WindowScopeInput(

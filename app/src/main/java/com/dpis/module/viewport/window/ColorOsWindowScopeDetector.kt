@@ -3,47 +3,25 @@ package com.dpis.module.viewport.window
 /**
  * Optional ColorOS task evidence. All dependencies are resolved reflectively so the common
  * runtime remains usable on AOSP and other vendor frameworks.
+ *
+ * ColorOS 17 no longer ships `com.android.systemui.shared.recents.utilities.TaskUtils`
+ * (verified against `系统界面_17.99.02.apk`, where `com/android/systemui/shared/recents/utilities/`
+ * only contains `PreviewPositionHelper`, `Utilities` and `ViewRippler`), so the previous
+ * reflection-based "flexible floating window" probe is gone. `TaskInfo#getWindowingMode()` is a
+ * stable platform API and already carries the vendor values 100 / 101 / 120.
  */
 object ColorOsWindowScopeDetector : WindowScopeDetector {
     override fun detect(input: WindowScopeInput): WindowScopeDecision? {
         val taskInfo = input.taskInfo ?: return null
-        if (isFlexibleFloatingWindow(taskInfo)) {
-            return WindowScopeDecision(
-                kind = WindowScopeKind.WINDOW,
-                evidence = WindowScopeEvidence.COLOROS_TASK_UTILS,
-                mode = WindowMode.FREEFORM,
-            )
+        val windowingMode = readTaskWindowingMode(taskInfo) ?: return null
+        if (!WindowingMode.isWindowed(windowingMode)) {
+            return null
         }
-        val mode = readTaskWindowingMode(taskInfo)
-        if (mode != null && mode > 1) {
-            return WindowScopeDecision(
-                kind = WindowScopeKind.WINDOW,
-                evidence = WindowScopeEvidence.COLOROS_WINDOWING_MODE,
-                mode = if (mode == 5) WindowMode.FREEFORM else WindowMode.SPLIT_SCREEN,
-            )
-        }
-        return null
-    }
-
-    private fun isFlexibleFloatingWindow(taskInfo: Any): Boolean {
-        val taskUtils = runCatching {
-            Class.forName(
-                "com.android.systemui.shared.recents.utilities.TaskUtils",
-                false,
-                taskInfo.javaClass.classLoader,
-            )
-        }.getOrNull()
-        if (taskUtils != null) {
-            val method = taskUtils.methods.firstOrNull {
-                it.name == "isFlexibleFloatingWindow" && it.parameterTypes.size == 1
-            }
-            val result = runCatching { method?.invoke(null, taskInfo) }.getOrNull()
-            if (result is Boolean && result) return true
-        }
-        if (readTaskWindowingMode(taskInfo) == 5) return true
-        val config = readObject(taskInfo, "getConfiguration") ?: return false
-        val windowConfiguration = readObject(config, "getWindowConfiguration") ?: return false
-        return readInt(windowConfiguration, "getWindowingMode") == 5
+        return WindowScopeDecision(
+            kind = WindowScopeKind.WINDOW,
+            evidence = WindowingMode.evidenceFor(windowingMode),
+            mode = WindowingMode.classify(windowingMode),
+        )
     }
 
     private fun readTaskWindowingMode(taskInfo: Any): Int? {
