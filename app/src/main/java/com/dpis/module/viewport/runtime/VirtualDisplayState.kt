@@ -2,6 +2,7 @@ package com.dpis.module.viewport
 
 import android.graphics.Rect
 import com.dpis.module.runtime.probe.RuntimeClock
+import java.util.concurrent.atomic.AtomicInteger
 
 object VirtualDisplayState {
     private const val MAX_RECORDS = 24
@@ -18,6 +19,23 @@ object VirtualDisplayState {
     @Volatile
     private var current: VirtualDisplayOverride.Result? = null
 
+    /**
+     * Monotonic token that changes on every record or current-result write.
+     *
+     * Read-side caches (the viewport resolver, and anything else that derives a
+     * value from this state) use it as a key component instead of a bare TTL, so
+     * a freshly published display record invalidates them immediately rather
+     * than up to a second later.
+     */
+    private val stateGeneration = AtomicInteger()
+
+    @JvmStatic
+    fun generation(): Int = stateGeneration.get()
+
+    private fun bumpGeneration() {
+        stateGeneration.incrementAndGet()
+    }
+
     @JvmStatic
     fun set(result: VirtualDisplayOverride.Result?) {
         replaceCurrent(result)
@@ -25,6 +43,7 @@ object VirtualDisplayState {
             synchronized(records) {
                 records.clear()
             }
+            bumpGeneration()
             return
         }
         val targetSpec = ViewportTargetSpec.absoluteDp(result.smallestWidthDp)
@@ -316,6 +335,7 @@ object VirtualDisplayState {
             synchronized(records) {
                 records.clear()
             }
+            bumpGeneration()
             ResourcesMetricsReadReuse.bump()
             return currentResult
         }
@@ -382,6 +402,7 @@ object VirtualDisplayState {
 
     private fun replaceCurrent(result: VirtualDisplayOverride.Result?) {
         current = result
+        bumpGeneration()
         ResourcesMetricsReadReuse.bump()
     }
 
@@ -395,5 +416,6 @@ object VirtualDisplayState {
         synchronized(records) {
             records[key] = record
         }
+        bumpGeneration()
     }
 }

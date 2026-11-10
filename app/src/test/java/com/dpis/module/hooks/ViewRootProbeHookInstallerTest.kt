@@ -2,7 +2,9 @@ package com.dpis.module
 
 import com.dpis.module.runtime.window.ViewRootProbeHookInstaller
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ViewRootProbeHookInstallerTest {
     @Test
@@ -87,5 +89,27 @@ class ViewRootProbeHookInstallerTest {
         )
 
         assertEquals(false, shouldOverride)
+    }
+
+    /**
+     * The frame override is a functional hook. It used to sit inside the
+     * `FRAME_LOG_COUNT` budget, so after the eighth frame the viewport override
+     * silently stopped being applied for the rest of the process lifetime while
+     * logging kept working.
+     */
+    @Test
+    fun appliesFrameOverrideOutsideTheLogBudget() {
+        val source = File(
+            "src/main/java/com/dpis/module/runtime/window/ViewRootProbeHookInstaller.kt"
+        ).readText()
+        val applyIndex = source.indexOf("maybeOverrideSetFrame(active.thisObject, frame)")
+        val budgetIndex = source.indexOf("FRAME_LOG_COUNT.incrementAndGet() <= MAX_LOGS")
+
+        assertTrue("frame override call must exist", applyIndex >= 0)
+        assertTrue("frame log budget must exist", budgetIndex >= 0)
+        assertTrue(
+            "maybeOverrideSetFrame must run before the log budget is consulted",
+            applyIndex < budgetIndex,
+        )
     }
 }

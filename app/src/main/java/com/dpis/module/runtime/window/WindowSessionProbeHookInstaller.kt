@@ -39,11 +39,15 @@ object WindowSessionProbeHookInstaller {
                 return
             }
             val bootClassLoader = ClassLoader.getSystemClassLoader()
-            for (clazz in resolveSessionClasses(bootClassLoader)) {
+            val sessionClasses = resolveSessionClasses(bootClassLoader)
+            // Mark the process before hooking. Individual failures are logged
+            // and skipped by [hookNamedMethods], so a retry would otherwise
+            // stack a second hook on every overload that already installed.
+            installedPid = ProcessScopedInstallGate.currentPid()
+            for (clazz in sessionClasses) {
                 hookNamedMethods(xposed, clazz, "relayout")
                 hookNamedMethods(xposed, clazz, "relayoutAsync")
             }
-            installedPid = ProcessScopedInstallGate.currentPid()
             DpisLog.i("WindowSession probe hook ready")
         }
     }
@@ -74,7 +78,6 @@ object WindowSessionProbeHookInstaller {
         return classes
     }
 
-    @Throws(ReflectiveOperationException::class)
     private fun hookNamedMethods(
         xposed: XposedInterface,
         targetClass: Class<*>,
@@ -87,20 +90,28 @@ object WindowSessionProbeHookInstaller {
             if (Modifier.isAbstract(method.modifiers)) {
                 continue
             }
-            xposed.hook(method)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
-                    log(methodName, "before", -1, active.args)
-                    val result = active.proceed()
-                    log(
-                        methodName,
-                        "after",
-                        if (result is Int) result else -1,
-                        active.args,
-                    )
-                    result
-                })
+            try {
+                xposed.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: XposedInterface.Chain? ->
+                        val active = chain!!
+                        log(methodName, "before", -1, active.args)
+                        val result = active.proceed()
+                        log(
+                            methodName,
+                            "after",
+                            if (result is Int) result else -1,
+                            active.args,
+                        )
+                        result
+                    })
+            } catch (throwable: Throwable) {
+                DpisLog.i(
+                    "WindowSession probe hook skipped: " + methodName + " " +
+                            method.parameterTypes.contentToString() +
+                            ", error=" + throwable.javaClass.simpleName,
+                )
+            }
         }
     }
 

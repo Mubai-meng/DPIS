@@ -1,6 +1,5 @@
 package com.dpis.module.runtime.window
 
-import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.view.View
 import com.dpis.module.diagnostics.DpisLog
@@ -9,7 +8,8 @@ import com.dpis.module.runtime.ProcessScopedInstallGate
 import com.dpis.module.viewport.VirtualDisplayState
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.Hooker
-import java.lang.reflect.Method
+import java.lang.reflect.Field
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.Volatile
 
@@ -78,72 +78,95 @@ object ViewRootProbeHookInstaller {
                 false,
                 bootClassLoader,
             )
-            val performTraversalsMethod = resolvePerformTraversalsMethod(viewRootImplClass)
-            val performMeasureMethod = resolvePerformMeasureMethod(viewRootImplClass)
-            val setFrameMethod = viewRootImplClass.getDeclaredMethod(
-                "setFrame",
-                Rect::class.java,
-                java.lang.Boolean.TYPE,
-            )
+            // Each lookup is independent: a single missing overload must not abort the
+            // remaining probes, which is what a hard-coded getDeclaredMethod did.
+            val performTraversalsMethod =
+                ViewRootImplSignatures.resolvePerformTraversals(viewRootImplClass)
+            val performMeasureMethod =
+                ViewRootImplSignatures.resolvePerformMeasure(viewRootImplClass)
+            val setFrameMethod = ViewRootImplSignatures.resolveSetFrame(viewRootImplClass)
+            val setFrameWithinRelayout = setFrameMethod != null &&
+                    ViewRootImplSignatures.setFrameCarriesWithinRelayout(setFrameMethod)
             hookNamedMethods(xposed, viewRootImplClass, "relayoutWindow", true)
             hookNamedMethods(xposed, viewRootImplClass, "handleResized", false)
-            xposed.hook(performTraversalsMethod)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
-                    val thisObject = active.thisObject
-                    if (LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
-                        DpisLog.i(buildPerformTraversalsLog(installedPackageName, thisObject))
-                        val rootViewLog = buildRootViewLog(thisObject)
-                        if (rootViewLog != null) {
-                            DpisLog.i(rootViewLog)
+            if (performTraversalsMethod == null) {
+                DpisLog.i("ViewRoot probe skipped: performTraversals unavailable")
+            } else {
+                xposed.hook(performTraversalsMethod)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: XposedInterface.Chain? ->
+                        val active = chain!!
+                        val thisObject = active.thisObject
+                        if (LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
+                            DpisLog.i(buildPerformTraversalsLog(installedPackageName, thisObject))
+                            val rootViewLog = buildRootViewLog(thisObject)
+                            if (rootViewLog != null) {
+                                DpisLog.i(rootViewLog)
+                            }
                         }
-                    }
-                    val result = active.proceed()
-                    recordTraversalEvidence(thisObject)
-                    result
-                })
-            xposed.hook(performMeasureMethod)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
-                    if (MEASURE_LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
-                        val args = active.args
-                        if (args.size >= 2) {
-                            val widthMeasureSpec = args[0]
-                            val heightMeasureSpec = args[1]
-                            if (widthMeasureSpec is Int && heightMeasureSpec is Int) {
-                                val message = buildMeasureLog(
-                                    installedPackageName,
-                                    widthMeasureSpec,
-                                    heightMeasureSpec,
-                                )
-                                if (message != lastMeasureLog) {
-                                    lastMeasureLog = message
-                                    DpisLog.i(message)
-                                    RuntimeHotPathEvents.probe(
+                        val result = active.proceed()
+                        recordTraversalEvidence(thisObject)
+                        result
+                    })
+            }
+            if (performMeasureMethod == null) {
+                DpisLog.i("ViewRoot probe skipped: performMeasure unavailable")
+            } else {
+                xposed.hook(performMeasureMethod)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: XposedInterface.Chain? ->
+                        val active = chain!!
+                        if (MEASURE_LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
+                            val args = active.args
+                            if (args.size >= 2) {
+                                val widthMeasureSpec = args[0]
+                                val heightMeasureSpec = args[1]
+                                if (widthMeasureSpec is Int && heightMeasureSpec is Int) {
+                                    val message = buildMeasureLog(
                                         installedPackageName,
-                                        "viewport",
-                                        LAYOUT_DIAGNOSTIC_ROUTE,
-                                        message,
+                                        widthMeasureSpec,
+                                        heightMeasureSpec,
                                     )
+                                    if (message != lastMeasureLog) {
+                                        lastMeasureLog = message
+                                        DpisLog.i(message)
+                                        RuntimeHotPathEvents.probe(
+                                            installedPackageName,
+                                            "viewport",
+                                            LAYOUT_DIAGNOSTIC_ROUTE,
+                                            message,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    active.proceed()
-                })
-            xposed.hook(setFrameMethod)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
-                    if (FRAME_LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
+                        active.proceed()
+                    })
+            }
+            if (setFrameMethod == null) {
+                DpisLog.i("ViewRoot probe skipped: setFrame unavailable")
+            } else {
+                xposed.hook(setFrameMethod)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: XposedInterface.Chain? ->
+                        val active = chain!!
+                        // The frame override is a functional hook, not a probe.
+                        // It used to sit inside the `FRAME_LOG_COUNT` budget, so
+                        // after the eighth frame the viewport override silently
+                        // stopped being applied for the rest of the process
+                        // lifetime while logging kept working. Read the frame
+                        // once here and reuse it for the log.
                         val args = active.args
-                        if (args.size >= 2) {
-                            val frame = args[0]
-                            val withinRelayout = args[1]
-                            if (frame is Rect && withinRelayout is Boolean) {
-                                maybeOverrideSetFrame(active.thisObject, frame)
+                        val frame = args.firstOrNull()
+                        if (frame is Rect) {
+                            maybeOverrideSetFrame(active.thisObject, frame)
+                            if (FRAME_LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
+                                // Android 17 dropped the withinRelayout argument.
+                                val withinRelayout = if (setFrameWithinRelayout) {
+                                    args.getOrNull(1) as? Boolean ?: false
+                                } else {
+                                    false
+                                }
                                 val message =
                                     buildSetFrameLog(active.thisObject, frame, withinRelayout)
                                 if (message != lastFrameLog) {
@@ -152,32 +175,12 @@ object ViewRootProbeHookInstaller {
                                 }
                             }
                         }
-                    }
-                    active.proceed()
-                })
+                        active.proceed()
+                    })
+            }
             installedPid = ProcessScopedInstallGate.currentPid()
             DpisLog.i("ViewRoot probe hook ready")
         }
-    }
-
-    @SuppressLint("SoonBlockedPrivateApi")
-    @Throws(ReflectiveOperationException::class)
-    private fun resolvePerformTraversalsMethod(viewRootImplClass: Class<*>): Method {
-        // Xposed runtime uses this hidden method to observe traversal timing and
-        // apply frame diagnostics consistently in the target process.
-        return viewRootImplClass.getDeclaredMethod("performTraversals")
-    }
-
-    @SuppressLint("SoonBlockedPrivateApi")
-    @Throws(ReflectiveOperationException::class)
-    private fun resolvePerformMeasureMethod(viewRootImplClass: Class<*>): Method {
-        // Xposed runtime uses this hidden method to observe measure specs for
-        // viewport/frame correlation in real device diagnostics.
-        return viewRootImplClass.getDeclaredMethod(
-            "performMeasure",
-            Integer.TYPE,
-            Integer.TYPE,
-        )
     }
 
     @JvmStatic
@@ -367,8 +370,12 @@ object ViewRootProbeHookInstaller {
             return
         }
         val override = VirtualDisplayState.get() ?: return
-        val relayoutFrameWidth = readFirstRectWidth(readField(viewRootImpl, "mRelayoutResult"))
-        val relayoutFrameHeight = readFirstRectHeight(readField(viewRootImpl, "mRelayoutResult"))
+        // This runs on every setFrame of every hooked process, so the relayout
+        // result is read once instead of twice, and the Rect is taken from a
+        // single scan instead of two independent ones.
+        val relayoutFrame = readFirstRect(readField(viewRootImpl, "mRelayoutResult"))
+        val relayoutFrameWidth = if (relayoutFrame != null) relayoutFrame.width() else -1
+        val relayoutFrameHeight = if (relayoutFrame != null) relayoutFrame.height() else -1
         if (!shouldOverrideSetFrame(
                 relayoutFrameWidth,
                 relayoutFrameHeight,
@@ -383,7 +390,10 @@ object ViewRootProbeHookInstaller {
         WindowFrameOverride.apply(frame, override.widthPx, override.heightPx)
     }
 
-    @Throws(ReflectiveOperationException::class)
+    /**
+     * Hooks every overload of [methodName]. A failure on one overload is logged and skipped so
+     * the remaining overloads (and the rest of the probe block) still install.
+     */
     private fun hookNamedMethods(
         xposed: XposedInterface,
         targetClass: Class<*>,
@@ -394,18 +404,26 @@ object ViewRootProbeHookInstaller {
             if (methodName != method.name) {
                 continue
             }
-            xposed.hook(method)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
-                    if (logAfter) {
-                        val result = active.proceed()
-                        logRelayoutWindow(active.thisObject, result)
-                        return@Hooker result
-                    }
-                    logHandleResized(active.args)
-                    active.proceed()
-                })
+            try {
+                xposed.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: XposedInterface.Chain? ->
+                        val active = chain!!
+                        if (logAfter) {
+                            val result = active.proceed()
+                            logRelayoutWindow(active.thisObject, result)
+                            return@Hooker result
+                        }
+                        logHandleResized(active.args)
+                        active.proceed()
+                    })
+            } catch (throwable: Throwable) {
+                DpisLog.i(
+                    "ViewRoot probe hook skipped: " + methodName + " " +
+                            method.parameterTypes.contentToString() +
+                            ", error=" + throwable.javaClass.simpleName,
+                )
+            }
         }
     }
 
@@ -506,9 +524,7 @@ object ViewRootProbeHookInstaller {
             return -1
         }
         return try {
-            val field = target.javaClass.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.getInt(target)
+            cachedField(target.javaClass, fieldName)?.getInt(target) ?: -1
         } catch (_: ReflectiveOperationException) {
             -1
         }
@@ -523,13 +539,44 @@ object ViewRootProbeHookInstaller {
             return null
         }
         return try {
-            val field = target.javaClass.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.get(target)
+            cachedField(target.javaClass, fieldName)?.get(target)
         } catch (_: ReflectiveOperationException) {
             null
         }
     }
+
+    /**
+     * Field handles for `ViewRootImpl`, resolved once per (class, name).
+     *
+     * `maybeOverrideSetFrame` now runs on every `setFrame`, and it reads
+     * `mRelayoutResult` each time; resolving the handle per call meant a
+     * `getDeclaredField` plus an `isAccessible` write on every frame.
+     */
+    private val FIELD_CACHE = ConcurrentHashMap<FieldKey, Field>()
+
+    private fun cachedField(type: Class<*>, fieldName: String): Field? {
+        val key = FieldKey(type, fieldName)
+        val cached = FIELD_CACHE[key]
+        if (cached != null) {
+            return cached
+        }
+        var current: Class<*>? = type
+        while (current != null) {
+            try {
+                val field = current.getDeclaredField(fieldName)
+                field.isAccessible = true
+                FIELD_CACHE[key] = field
+                return field
+            } catch (_: ReflectiveOperationException) {
+                current = current.superclass
+            } catch (_: SecurityException) {
+                return null
+            }
+        }
+        return null
+    }
+
+    private data class FieldKey(val type: Class<*>, val name: String)
 
     private fun readRectWidth(target: Any?, fieldName: String): Int {
         val value = readField(target, fieldName)
@@ -552,14 +599,16 @@ object ViewRootProbeHookInstaller {
     }
 
     private fun readFirstRectWidth(target: Any?): Int {
-        val rect = findFirstRect(target, 0)
+        val rect = readFirstRect(target)
         return if (rect != null) rect.width() else -1
     }
 
     private fun readFirstRectHeight(target: Any?): Int {
-        val rect = findFirstRect(target, 0)
+        val rect = readFirstRect(target)
         return if (rect != null) rect.height() else -1
     }
+
+    private fun readFirstRect(target: Any?): Rect? = findFirstRect(target, 0)
 
     private fun readNestedField(target: Any?, vararg fieldNames: String): Any? {
         var current = target
@@ -572,6 +621,36 @@ object ViewRootProbeHookInstaller {
         return current
     }
 
+    /**
+     * Reference-typed, non-synthetic fields of a class, already made accessible.
+     *
+     * `findFirstRect` walks the object graph on every `setFrame` now that the
+     * frame override is outside the log budget, and `Class.getDeclaredFields()`
+     * copies the whole array on each call while `isAccessible = true` is a
+     * native transition per field. Both are hoisted to a per-class cache.
+     */
+    private val RECT_SEARCH_FIELDS = ConcurrentHashMap<Class<*>, Array<Field>>()
+
+    private fun rectSearchFields(type: Class<*>): Array<Field> {
+        val cached = RECT_SEARCH_FIELDS[type]
+        if (cached != null) {
+            return cached
+        }
+        val candidates = type.declaredFields.filter { field ->
+            !field.type.isPrimitive && !field.type.isEnum && field.name != "this$0"
+        }.mapNotNull { field ->
+            try {
+                field.isAccessible = true
+                field
+            } catch (_: RuntimeException) {
+                null
+            }
+        }
+        val resolved = candidates.toTypedArray()
+        RECT_SEARCH_FIELDS[type] = resolved
+        return resolved
+    }
+
     private fun findFirstRect(target: Any?, depth: Int): Rect? {
         if (target == null || depth > 4) {
             return null
@@ -579,15 +658,8 @@ object ViewRootProbeHookInstaller {
         if (target is Rect) {
             return target
         }
-        for (field in target.javaClass.declaredFields) {
-            if (field.type.isPrimitive || field.type.isEnum) {
-                continue
-            }
-            if (field.name == "this$0") {
-                continue
-            }
+        for (field in rectSearchFields(target.javaClass)) {
             try {
-                field.isAccessible = true
                 val value = field.get(target)
                 if (value == null || value === target) {
                     continue

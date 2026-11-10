@@ -205,6 +205,23 @@ object ViewportOverride {
         )
     }
 
+    private const val COMPAT_INDEX_WIDTH = 0
+    private const val COMPAT_INDEX_HEIGHT = 1
+    private const val COMPAT_INDEX_SMALLEST = 2
+    private val COMPAT_FIELDS = arrayOfNulls<Field>(3)
+    private val COMPAT_FIELDS_LOCK = Any()
+
+    @Volatile
+    private var compatFieldsResolved = false
+
+    /**
+     * [apply] runs on every configuration read of every managed app, so the
+     * compat `Field` handles are resolved once per process instead of three
+     * `Configuration.getField` lookups per call. An absent field is cached as a
+     * null slot: re-probing it on every call cost the same as before and, on a
+     * ROM without the field, meant three guaranteed exception constructions per
+     * read.
+     */
     @JvmStatic
     fun apply(config: Configuration?, result: Result?) {
         if (config == null || result == null) return
@@ -212,17 +229,51 @@ object ViewportOverride {
         config.screenHeightDp = result.heightDp
         config.smallestScreenWidthDp = result.smallestWidthDp
         if (result.densityDpi > 0) config.densityDpi = result.densityDpi
-        setIntFieldIfPresent(config, "compatScreenWidthDp", result.widthDp)
-        setIntFieldIfPresent(config, "compatScreenHeightDp", result.heightDp)
-        setIntFieldIfPresent(config, "compatSmallestScreenWidthDp", result.smallestWidthDp)
+        // In-place: system_server applies the override onto the live
+        // Configuration instance, so the caller's object must be mutated.
+        setIntFieldIfPresent(config, COMPAT_INDEX_WIDTH, result.widthDp)
+        setIntFieldIfPresent(config, COMPAT_INDEX_HEIGHT, result.heightDp)
+        setIntFieldIfPresent(config, COMPAT_INDEX_SMALLEST, result.smallestWidthDp)
     }
 
-    private fun setIntFieldIfPresent(config: Configuration, fieldName: String, value: Int) {
+    private fun setIntFieldIfPresent(config: Configuration, index: Int, value: Int) {
+        val field = compatField(index) ?: return
         try {
-            val field: Field = Configuration::class.java.getField(fieldName)
             field.setInt(config, value)
         } catch (_: ReflectiveOperationException) {
-            // Some SDK stubs do not expose compat fields.
+            // Some SDK stubs expose the name but reject reflective writes.
+        } catch (_: RuntimeException) {
+            // Field layout can differ on vendor ROMs.
+        }
+    }
+
+    private fun compatField(index: Int): Field? {
+        if (compatFieldsResolved) return COMPAT_FIELDS[index]
+        synchronized(COMPAT_FIELDS_LOCK) {
+            if (!compatFieldsResolved) {
+                COMPAT_FIELDS[COMPAT_INDEX_WIDTH] = resolveCompatField("compatScreenWidthDp")
+                COMPAT_FIELDS[COMPAT_INDEX_HEIGHT] = resolveCompatField("compatScreenHeightDp")
+                COMPAT_FIELDS[COMPAT_INDEX_SMALLEST] =
+                    resolveCompatField("compatSmallestScreenWidthDp")
+                // Written last: the volatile write publishes the slots above.
+                compatFieldsResolved = true
+            }
+        }
+        return COMPAT_FIELDS[index]
+    }
+
+    private fun resolveCompatField(fieldName: String): Field? = try {
+        Configuration::class.java.getField(fieldName)
+    } catch (_: ReflectiveOperationException) {
+        // Some SDK stubs do not expose compat fields.
+        null
+    }
+
+    @JvmStatic
+    fun resetCompatFieldCacheForTest() {
+        synchronized(COMPAT_FIELDS_LOCK) {
+            COMPAT_FIELDS.fill(null)
+            compatFieldsResolved = false
         }
     }
 }

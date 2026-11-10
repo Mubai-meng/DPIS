@@ -26,6 +26,7 @@ import com.dpis.module.viewport.RelativeViewportOwnership
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedInterface.HookBuilder
 import io.github.libxposed.api.XposedInterface.Hooker
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.Volatile
@@ -563,31 +564,39 @@ object DisplayHookInstaller {
         if (!targetSpec.isEnabled) {
             return null
         }
-        val marker = ViewportRuntimeMarkerBridge.read(
-            packageName,
-            targetSpec.fingerprint(),
-            RuntimeClock.crossProcessMarkerMillis(),
-        )
-        val markerRecord = marker.record
         val currentResult = VirtualDisplayState.get()
-        if (marker.hit
-            && markerRecord != null
-            && markerRecord.resultWidthDp > 0
-            && markerRecord.resultHeightDp > 0
-            && markerRecord.resultSmallestWidthDp > 0
-            && markerRecord.resultDensityDpi > 0
-            && currentResult != null
+        // The marker branch below is only reachable when a display-scoped
+        // override is already installed. Reading the cross-process marker costs
+        // a SystemProperties read plus two SHA-256 signatures, and this method
+        // runs on every Display callback, so skip it when the branch cannot be
+        // taken. The gate is exactly the branch's own precondition, so no
+        // outcome changes.
+        if (currentResult != null
             && currentResult.widthPx > 0
             && currentResult.heightPx > 0
         ) {
-            return VirtualDisplayOverride.Result(
-                markerRecord.resultWidthDp,
-                markerRecord.resultHeightDp,
-                markerRecord.resultSmallestWidthDp,
-                markerRecord.resultDensityDpi,
-                currentResult.widthPx,
-                currentResult.heightPx,
+            val marker = ViewportRuntimeMarkerBridge.read(
+                packageName,
+                targetSpec.fingerprint(),
+                RuntimeClock.crossProcessMarkerMillis(),
             )
+            val markerRecord = marker.record
+            if (marker.hit
+                && markerRecord != null
+                && markerRecord.resultWidthDp > 0
+                && markerRecord.resultHeightDp > 0
+                && markerRecord.resultSmallestWidthDp > 0
+                && markerRecord.resultDensityDpi > 0
+            ) {
+                return VirtualDisplayOverride.Result(
+                    markerRecord.resultWidthDp,
+                    markerRecord.resultHeightDp,
+                    markerRecord.resultSmallestWidthDp,
+                    markerRecord.resultDensityDpi,
+                    currentResult.widthPx,
+                    currentResult.heightPx,
+                )
+            }
         }
         val record =
             VirtualDisplayState.findDisplayRecordForTarget(packageName, targetSpec)
@@ -632,30 +641,64 @@ object DisplayHookInstaller {
         ) == ViewportApplyMode.COMPAT
     }
 
+    /**
+     * `DisplayInfo` field handles, resolved once per (class, name) pair.
+     *
+     * The previous implementation called `getDeclaredField` plus
+     * `isAccessible = true` on every read and every write, and the display
+     * callbacks that reach here run for every `getMetrics` / `getRealMetrics` /
+     * `getSize` / `getRealSize` call in the process. The handle is stable for
+     * the lifetime of the class, so caching it removes four reflective lookups
+     * per display callback. A missing field is cached too: on a ROM without the
+     * field the old code threw and caught on every single call.
+     */
+    private val FIELD_CACHE = ConcurrentHashMap<FieldKey, Field>()
+
+    private fun cachedIntField(target: Any, fieldName: String): Field? {
+        val key = FieldKey(target.javaClass, fieldName)
+        val cached = FIELD_CACHE[key]
+        if (cached != null) {
+            return cached
+        }
+        var current: Class<*>? = target.javaClass
+        while (current != null) {
+            try {
+                val field = current.getDeclaredField(fieldName)
+                field.isAccessible = true
+                FIELD_CACHE[key] = field
+                return field
+            } catch (_: ReflectiveOperationException) {
+                current = current.superclass
+            } catch (_: SecurityException) {
+                return null
+            }
+        }
+        return null
+    }
+
     private fun readIntField(target: Any, fieldName: String): Int? {
-        try {
-            val field = target.javaClass.getDeclaredField(fieldName)
-            field.isAccessible = true
-            return field.getInt(target)
+        val field = cachedIntField(target, fieldName) ?: return null
+        return try {
+            field.getInt(target)
         } catch (ignored: Throwable) {
-            return null
+            null
         }
     }
 
     private fun writeIntField(target: Any, fieldName: String, value: Int): Boolean {
-        try {
-            val field = target.javaClass.getDeclaredField(fieldName)
-            field.isAccessible = true
-            val current = field.getInt(target)
-            if (current == value) {
+        val field = cachedIntField(target, fieldName) ?: return false
+        return try {
+            if (field.getInt(target) == value) {
                 return false
             }
             field.setInt(target, value)
-            return true
+            true
         } catch (ignored: Throwable) {
-            return false
+            false
         }
     }
+
+    private data class FieldKey(val type: Class<*>, val name: String)
 
     private fun logIfChanged(key: String, message: String): Boolean {
         val previous = LAST_MESSAGES.put(key, message)

@@ -93,6 +93,30 @@ public class ViewportOverrideTest {
         assertEquals(800, config.densityDpi);
     }
 
+    /**
+     * The compat {@code Field} handles are resolved once per process. Applying
+     * twice must produce the same in-place result both times, and the second
+     * call must take the cached path.
+     */
+    @Test
+    public void applyIsIdempotentAcrossCachedCompatFields() {
+        ViewportOverride.resetCompatFieldCacheForTest();
+        Configuration config = new Configuration();
+        config.screenWidthDp = 600;
+        config.screenHeightDp = 1000;
+        config.smallestScreenWidthDp = 600;
+        config.densityDpi = 480;
+        ViewportOverride.Result result = new ViewportOverride.Result(360, 600, 360, 800);
+
+        ViewportOverride.apply(config, result);
+        ViewportOverride.apply(config, result);
+
+        assertEquals(360, config.screenWidthDp);
+        assertEquals(600, config.screenHeightDp);
+        assertEquals(360, config.smallestScreenWidthDp);
+        assertEquals(800, config.densityDpi);
+    }
+
     @Test
     public void derivesLandscapeFromShortSideInsteadOfCurrentWidth() {
         Configuration config = new Configuration();

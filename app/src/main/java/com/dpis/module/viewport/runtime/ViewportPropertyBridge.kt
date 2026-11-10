@@ -1,7 +1,6 @@
 package com.dpis.module.viewport
 
-import java.lang.reflect.Method
-import java.util.Locale
+import com.dpis.module.runtime.probe.SystemPropertyAccess
 
 object ViewportPropertyBridge {
     private const val PROPERTY_PREFIX = "debug.dpis.vp."
@@ -17,6 +16,8 @@ object ViewportPropertyBridge {
     private const val PERSIST_SCALE_PROPERTY_PREFIX = "persist.debug.dpis.vpscale."
     private const val PERSIST_COMPAT_CONFIG_PROPERTY_PREFIX = "persist.debug.dpis.vpcfg."
     private const val PERSIST_COMPAT_MODE_PROPERTY_PREFIX = "persist.debug.dpis.vpmode."
+    private const val HASH_HEX_LENGTH = 8
+    private const val HASH_ZERO_PADDING = "00000000"
 
     @JvmStatic
     fun propertyNameForPackage(packageName: String) = PROPERTY_PREFIX + hash(packageName)
@@ -121,15 +122,24 @@ object ViewportPropertyBridge {
         persistentPropertyName
     )
 
-    private fun readSystemProperty(key: String): String = try {
-        val systemProperties = Class.forName("android.os.SystemProperties")
-        val getMethod: Method =
-            systemProperties.getDeclaredMethod("get", String::class.java, String::class.java)
-        val value = getMethod.invoke(null, key, "")
-        return value as? String ?: ""
-    } catch (_: Throwable) {
-        ""
-    }
+    // Resolved once per process by SystemPropertyAccess. This bridge is read on
+    // every configuration query, so re-resolving the hidden API here would add
+    // a class-loader lookup and a signature scan to each read.
+    private fun readSystemProperty(key: String): String = SystemPropertyAccess.read(key)
 
-    private fun hash(packageName: String) = String.format(Locale.US, "%08x", packageName.hashCode())
+    /**
+     * Zero-padded eight-digit lowercase hex. Byte-identical to
+     * `String.format(Locale.US, "%08x", value)` — [Integer.toHexString] already
+     * prints the unsigned 32-bit pattern — but without allocating a Formatter.
+     * [readTargetSpec] calls this four times per resolution, and that resolution
+     * runs on every Resources configuration read.
+     */
+    private fun hash(packageName: String): String {
+        val hex = Integer.toHexString(packageName.hashCode())
+        return if (hex.length >= HASH_HEX_LENGTH) {
+            hex
+        } else {
+            HASH_ZERO_PADDING.substring(hex.length) + hex
+        }
+    }
 }

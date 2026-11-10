@@ -149,6 +149,40 @@ class DisplayHookInstallerTest {
         VirtualDisplayState.set(null)
     }
 
+    /**
+     * The marker read is gated on a display-scoped override already being in
+     * place, because that is the marker branch's own precondition. A package
+     * with a valid marker but no display state must still fall through to the
+     * per-package record path and return null when no record exists.
+     */
+    @Test
+    fun markerWithoutDisplayStateFallsThroughToRecordPath() {
+        val packageName = "com.example.marker-no-display-state"
+        val store = DpisConfigStore(FakePrefs())
+        val targetSpec = ViewportTargetSpec.relativeScale(120000)
+        store.setTargetViewportSpec(packageName, targetSpec)
+        VirtualDisplayState.set(null)
+        ViewportRuntimeMarkerBridge.publish(
+            packageName,
+            ViewportRuntimeMarkerBridge.createRecord(
+                packageName,
+                targetSpec,
+                432,
+                ViewportSourceSnapshot.systemDisplayInfo(360, 792, 360, 480, 1080, 2376),
+                ViewportOverride.Result(432, 950, 432, 400),
+                ViewportRuntimeRecord.PROVENANCE_APP_PROCESS,
+                RuntimeClock.crossProcessMarkerMillis(),
+            ),
+        )
+
+        assertNull(
+            DisplayHookInstaller.resolvePackageScopedOverrideForTest(packageName, store)
+        )
+
+        VirtualDisplayState.set(null)
+        ViewportRuntimeMarkerBridge.clearForTest()
+    }
+
     @Test
     fun usesPackageScopedDisplayRecordForWebApkOwner() {
         val store = DpisConfigStore(FakePrefs())

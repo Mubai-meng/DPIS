@@ -13,9 +13,13 @@ import java.util.concurrent.ConcurrentHashMap
  * transformed Configuration is observed again.
  */
 object TargetViewportWidthResolver {
-    // Resource callbacks are hot-path calls. Non-relative results are stable for
-    // a short scroll session, while relative results must always see new display
-    // records and therefore bypass this cache.
+    // Resource callbacks are hot-path calls: every Resources.getConfiguration()
+    // and getDisplayMetrics() read lands here. A positive resolution is reused
+    // for a short window, and [VirtualDisplayState.generation] is part of the
+    // key so a freshly published display record invalidates it immediately
+    // instead of waiting out the TTL. Relative-scale results used to bypass this
+    // cache entirely, which made the primary usage the one that always paid the
+    // full property + marker + record scan.
     private const val RESOLVE_CACHE_TTL_NS = 1_000_000_000L
     @Volatile
     private var resolveCacheEntry: ResolveCacheEntry? = null
@@ -46,6 +50,7 @@ object TargetViewportWidthResolver {
         val origin = source?.origin ?: "null-source"
         // Origin is part of the key because resources_read cannot publish a
         // fresh baseline while resources_impl can, even with identical metrics.
+        val displayGeneration = VirtualDisplayState.generation()
         val cached = resolveCacheEntry
         if (cached != null &&
             cached.packageName == packageName &&
@@ -55,11 +60,13 @@ object TargetViewportWidthResolver {
             cached.densityDpi == density &&
             cached.scope == scope &&
             cached.origin == origin &&
-            !isRelativeScaleResolution(cached.resolution) &&
+            cached.displayGeneration == displayGeneration &&
             System.nanoTime() - cached.createdAtNanos < RESOLVE_CACHE_TTL_NS
         ) return cached.resolution
         val resolved = resolveUncached(store, packageName, source)
-        if (!isRelativeScaleResolution(resolved)) resolveCacheEntry = ResolveCacheEntry(
+        // Only positive results are cached. A "none" outcome can become a real
+        // target once the display state settles, and recomputing it is cheap.
+        if (resolved.hasTarget()) resolveCacheEntry = ResolveCacheEntry(
             packageName,
             width,
             height,
@@ -67,14 +74,12 @@ object TargetViewportWidthResolver {
             density,
             scope,
             origin,
+            displayGeneration,
             resolved,
             System.nanoTime()
         )
         return resolved
     }
-
-    private fun isRelativeScaleResolution(resolution: ViewportTargetResolution?) =
-        resolution?.spec?.isRelativeScale() == true
 
     private fun resolveUncached(
         store: DpisConfigStore,
@@ -384,6 +389,7 @@ object TargetViewportWidthResolver {
         val densityDpi: Int,
         val scope: String,
         val origin: String,
+        val displayGeneration: Int,
         val resolution: ViewportTargetResolution,
         val createdAtNanos: Long
     )

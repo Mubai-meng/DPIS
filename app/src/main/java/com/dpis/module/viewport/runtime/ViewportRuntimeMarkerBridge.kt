@@ -2,6 +2,7 @@ package com.dpis.module.viewport
 
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.runtime.probe.RuntimeClock
+import com.dpis.module.runtime.probe.SystemPropertyAccess
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
@@ -19,6 +20,7 @@ object ViewportRuntimeMarkerBridge {
     private const val VALUE_VERSION = "v2"
     private const val LEGACY_VALUE_VERSION = "v1"
     private const val HASH_HEX_LENGTH = 8
+    private const val HEX_DIGITS = "0123456789abcdef"
     private const val MAX_AGE_MILLIS = 30000L
     private const val PROVENANCE_APP_PROCESS = "a"
     private const val PROVENANCE_SYSTEM_SERVER = "s"
@@ -166,7 +168,10 @@ object ViewportRuntimeMarkerBridge {
         if (normalized.length > MAX_SYSTEM_PROPERTY_VALUE_LENGTH) {
             return ParseResult.miss("too-long")
         }
-        val parts: Array<String?> = normalized.split("\\|".toRegex()).toTypedArray()
+        // `|` and `.` are literal delimiters here, so the Char overload is used
+        // instead of `split("\\|".toRegex())`. `toRegex()` compiles a fresh
+        // Pattern on every call, and this parse runs on every marker read.
+        val parts: Array<String?> = normalized.split('|').toTypedArray()
         val legacy = LEGACY_VALUE_VERSION == parts[0]
         val current = VALUE_VERSION == parts[0]
         if ((!legacy && !current)
@@ -435,32 +440,14 @@ object ViewportRuntimeMarkerBridge {
             parse(packageName, expectedTargetFingerprint, raw, nowElapsedRealtimeMillis)
     }
 
-    private fun setSystemProperty(key: String?, value: String?): Boolean {
-        try {
-            val systemProperties = Class.forName("android.os.SystemProperties")
-            val set =
-                systemProperties.getDeclaredMethod("set", String::class.java, String::class.java)
-            set.invoke(null, key, value)
-            return true
-        } catch (throwable: Throwable) {
-            // Marker publication has a process-local fallback. When property
-            // writes fail in ordinary app processes, the follow-up fallback log
-            // is enough evidence without escalating to an error-level stack.
-            return false
-        }
-    }
+    // Marker publication and lookup both run per applied override, so the
+    // hidden-API handles are resolved once per process by SystemPropertyAccess
+    // instead of once per call.
+    private fun setSystemProperty(key: String?, value: String?): Boolean =
+        SystemPropertyAccess.write(key, value)
 
-    private fun readSystemProperty(key: String?, fallback: String?): String? {
-        try {
-            val systemProperties = Class.forName("android.os.SystemProperties")
-            val get =
-                systemProperties.getDeclaredMethod("get", String::class.java, String::class.java)
-            val value = get.invoke(null, key, fallback)
-            return if (value is String) value else fallback
-        } catch (ignored: Throwable) {
-            return fallback
-        }
-    }
+    private fun readSystemProperty(key: String?, fallback: String?): String? =
+        SystemPropertyAccess.read(key, fallback)
 
     private fun encodeResult(record: MarkerRecord): String {
         return (toBase36(record.resultWidthDp)
@@ -473,7 +460,7 @@ object ViewportRuntimeMarkerBridge {
         if (value == null) {
             return null
         }
-        val parts: Array<String?> = value.split("\\.".toRegex()).toTypedArray()
+        val parts: Array<String?> = value.split('.').toTypedArray()
         if (parts.size != 4) {
             return null
         }
@@ -505,18 +492,31 @@ object ViewportRuntimeMarkerBridge {
         return shortHash(safeString(packageName))
     }
 
+    /**
+     * `MessageDigest` is not thread-safe and `getInstance` performs a provider
+     * lookup on every call, so one instance is created per process and guarded
+     * by [SHA_256_LOCK]. The algorithm and the encoded bytes are unchanged, so
+     * a marker written by one process still matches in another.
+     */
+    private val SHA_256: MessageDigest by lazy { MessageDigest.getInstance("SHA-256") }
+    private val SHA_256_LOCK = Any()
+
     private fun shortHash(value: String?): String {
         try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val bytes = digest.digest(safeString(value).toByteArray(StandardCharsets.UTF_8))
-            val builder = StringBuilder(HASH_HEX_LENGTH)
-            for (b in bytes) {
-                if (builder.length >= HASH_HEX_LENGTH) {
-                    break
-                }
-                builder.append(String.format(Locale.US, "%02x", b))
+            val bytes = synchronized(SHA_256_LOCK) {
+                SHA_256.digest(safeString(value).toByteArray(StandardCharsets.UTF_8))
             }
-            return builder.substring(0, HASH_HEX_LENGTH)
+            // Manual hex conversion: `String.format("%02x", b)` builds a
+            // Formatter and does a locale lookup for every byte, and the result
+            // here is only the first four bytes.
+            val chars = CharArray(HASH_HEX_LENGTH)
+            val byteCount = minOf(bytes.size, HASH_HEX_LENGTH / 2)
+            for (i in 0 until byteCount) {
+                val unsigned = bytes[i].toInt() and 0xFF
+                chars[i * 2] = HEX_DIGITS[unsigned ushr 4]
+                chars[i * 2 + 1] = HEX_DIGITS[unsigned and 0xF]
+            }
+            return String(chars)
         } catch (ignored: NoSuchAlgorithmException) {
             return String.format(Locale.US, "%08x", safeString(value).hashCode())
         }
