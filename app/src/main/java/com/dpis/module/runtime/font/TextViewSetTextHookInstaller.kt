@@ -70,10 +70,16 @@ val setTextMethod = textViewClass.getDeclaredMethod(
                     return@Hooker result
                 }
                 val bufferType = chain.getArg(1) as BufferType?
-                val detail = ("view=" + thisObject.javaClass.name
-                        + ", factor=" + factor
-                        + ", percent=" + targetPercent
-                        + ", length=" + patched.length)
+                // begin/applied/end are all no-ops without a capture, so the
+                // description is diagnostics-only and must not be built here.
+                val detail: String? = if (RuntimeHotPathEvents.isCaptureOpen()) {
+                    "view=" + thisObject.javaClass.name +
+                        ", factor=" + factor +
+                        ", percent=" + targetPercent +
+                        ", length=" + patched.length
+                } else {
+                    null
+                }
                 RuntimeHotPathEvents.begin(
                     packageName,
                     "textview_span_rewrite",
@@ -117,11 +123,13 @@ val setTextMethod = textViewClass.getDeclaredMethod(
                         HOT_LOG_INTERVAL
                     )
                 }
-                DebugStatsReporter.record(
-                    "textview-span",
-                    thisObject.javaClass.name,
-                    thisObject.context
-                )
+                if (DpisLog.isLoggingEnabled()) {
+                    DebugStatsReporter.record(
+                        "textview-span",
+                        thisObject.javaClass.name,
+                        thisObject.context
+                    )
+                }
                 null
             })
     }
@@ -143,11 +151,13 @@ val setTextMethod = textViewClass.getDeclaredMethod(
                 incomingPx,
                 textView.textSize
             )
-            DebugStatsReporter.record(
-                "textview-settext-reinforce",
-                textView.javaClass.name,
-                textView.context
-            )
+            if (DpisLog.isLoggingEnabled()) {
+                DebugStatsReporter.record(
+                    "textview-settext-reinforce",
+                    textView.javaClass.name,
+                    textView.context
+                )
+            }
         } else if (ForceTextSizeTargets.shouldKeepCurrentTextViewFallback(textView, factor)) {
             ForceTextSizeDiagnostics.recordCurrentPxKeptHotPath(
                 packageName, textView, factor, targetPercent

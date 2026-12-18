@@ -363,6 +363,20 @@ class HyperOsFlutterFontHookConfigTest {
         )
         Assert.assertTrue(
             HyperOsFlutterFontHookInstaller.isFlutterViewClassNameForTest(
+                "io.flutter.embedding.android.FLUTTER_SURFACE"
+            )
+        )
+        Assert.assertTrue(
+            HyperOsFlutterFontHookInstaller.isFlutterViewClassNameForTest("flutter")
+        )
+        Assert.assertFalse(
+            HyperOsFlutterFontHookInstaller.isFlutterViewClassNameForTest("flutt")
+        )
+        Assert.assertFalse(
+            HyperOsFlutterFontHookInstaller.isFlutterViewClassNameForTest("")
+        )
+        Assert.assertTrue(
+            HyperOsFlutterFontHookInstaller.isFlutterViewClassNameForTest(
                 "com.pichillilorenzo.flutter_inappwebview_android.webview.InAppWebView"
             )
         )
@@ -371,6 +385,72 @@ class HyperOsFlutterFontHookConfigTest {
                 "android.widget.TextView"
             )
         )
+    }
+
+    @Test
+    fun flutterViewClassNameDetectionDoesNotAllocatePerAttach() {
+        val source: String =
+            readSource("src/main/java/com/dpis/module/runtime/font/HyperOsFlutterFontHookInstaller.kt")
+        val start: Int = source.indexOf("private fun isFlutterViewClassName(")
+        Assert.assertTrue(start >= 0)
+        val body: String = source.substring(start, source.indexOf("\n        }", start))
+        // View.onAttachedToWindow() fires for every view in the process. Building
+        // a lowercased copy of the class name on that path was a per-attach
+        // String allocation on the UI thread; regionMatches scans in place.
+        Assert.assertFalse(body.contains("lowercase"))
+        Assert.assertFalse(body.contains("Locale"))
+        Assert.assertTrue(body.contains("ignoreCase = true"))
+    }
+
+    @Test
+    fun flutterProbesUseLazyExecutorAndBoundedBudgets() {
+        val source: String =
+            readSource("src/main/java/com/dpis/module/runtime/font/HyperOsFlutterFontHookInstaller.kt")
+        // A process that never enables probes must not keep a scheduler thread
+        // alive, and exhausted allowances must stop costing a locked RMW per call.
+        Assert.assertTrue(source.contains("private object FlutterProbeExecutorHolder"))
+        Assert.assertTrue(source.contains("private class ProbeBudget(max: Int)"))
+        Assert.assertFalse(source.contains("FLUTTER_PROBE_EXECUTOR"))
+        listOf(
+            "FLUTTER_VIEW_ATTACH_PROBE_BUDGET.tryAcquire()",
+            "FRAME_PROBE_BUDGET.tryAcquire()",
+            "VIEW_ROOT_PROBE_BUDGET.tryAcquire()",
+            "HANDLER_PROBE_BUDGET.tryAcquire()",
+            "ASSET_MANAGER_PROBE_BUDGET.tryAcquire()",
+            "ACTIVITY_RESUME_PROBE_BUDGET.tryAcquire()",
+        ).forEach { Assert.assertTrue(it, source.contains(it)) }
+        Assert.assertTrue(source.contains("ASSET_MANAGER_PROBE_BUDGET.isExhausted()"))
+        Assert.assertTrue(source.contains("Flutter main-thread probe tick"))
+    }
+
+    @Test
+    fun flutterViewAttachProbeInstallsAtMostOncePerProcess() {
+        val source: String =
+            readSource("src/main/java/com/dpis/module/runtime/font/HyperOsFlutterFontHookInstaller.kt")
+        // installConfigured() is reached from install() and from
+        // installTypefaceProbe(), so a package with both a typeface override and
+        // a font-size target installed the same View.onAttachedToWindow hook
+        // twice. The AtomicBoolean makes the second attempt a no-op and the
+        // failure path releases it so a later retry can still succeed.
+        Assert.assertTrue(
+            source.contains("!FLUTTER_VIEW_ATTACH_PROBE_INSTALLED.compareAndSet(false, true)")
+        )
+        Assert.assertTrue(source.contains("FLUTTER_VIEW_ATTACH_PROBE_INSTALLED.set(false)"))
+        Assert.assertTrue(
+            source.contains("private val FLUTTER_VIEW_ATTACH_PROBE_INSTALLED = AtomicBoolean()")
+        )
+    }
+
+    @Test
+    fun flutterLateMapsProbeReadsMapsOnceAndFontAssetNamesDoNotAllocate() {
+        val source: String =
+            readSource("src/main/java/com/dpis/module/runtime/font/HyperOsFlutterFontHookInstaller.kt")
+        // The late probe used to open /proc/self/maps once per library; it must
+        // now read it once and answer all library questions from that snapshot.
+        Assert.assertTrue(source.contains("readSelfMapsForProbe()"))
+        Assert.assertFalse(source.contains("findMappedLibraryBaseForTest(\"libapp.so\")"))
+        Assert.assertTrue(source.contains("endsWithIgnoreCase(name, \".ttf\")"))
+        Assert.assertFalse(source.contains("lowercase(java.util.Locale.ROOT)"))
     }
 
     @Test

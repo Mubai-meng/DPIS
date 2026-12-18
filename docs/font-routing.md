@@ -352,6 +352,19 @@ to keep repeated stack formatting and transport payloads from becoming a
 second source of jank; the sample is evidence for attribution, not the source
 of the aggregate counts.
 
+The Paint fallback's layout-ownership probe walks the caller stack, which costs
+more than the rest of the callback. It is bounded in both regimes instead of
+running on every APPLY decision:
+
+- without a capture, a fixed per-process budget covers the first decisions;
+- with a capture open, `LayoutProbeSchedule` samples one decision out of
+  `CAPTURE_PROBE_STRIDE` (64) and a capture-scoped budget caps the total.
+
+Both regimes keep the walk behind the same gate, so an open capture no longer
+turns a scroll-heavy route into one full stack symbolication per mutation. The
+exported `begin` → `applied` percentiles cannot show that cost either way,
+because the walk happens before `begin`: a flat p50 does not rule the probe out.
+
 ## Documentation Rules
 
 - Public route semantics belong here or in the runtime resync documents.

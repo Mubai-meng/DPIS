@@ -1,6 +1,5 @@
 package com.dpis.module.fonts.runtime
 
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -135,11 +134,30 @@ object FieldRewriteMath {
         if (text.isNullOrEmpty()) {
             return false
         }
-        val lower = text.lowercase(Locale.ROOT)
-        return lower.contains("comment")
-                || lower.contains("reply")
-                || lower.contains("hblineheight")
-                || lower.contains("bbs")
+        return containsIgnoreCase(text, "comment")
+                || containsIgnoreCase(text, "reply")
+                || containsIgnoreCase(text, "hblineheight")
+                || containsIgnoreCase(text, "bbs")
+    }
+
+    /**
+     * Allocation-free case-insensitive `contains`.
+     *
+     * This runs on the `TextView.setText` path for the view class name, its
+     * resource entry name and up to four parents. `text.lowercase()` allocated a
+     * fresh string for each of them just to run four `contains` checks.
+     */
+    private fun containsIgnoreCase(text: String, needle: String): Boolean {
+        val last = text.length - needle.length
+        if (last < 0) {
+            return false
+        }
+        for (start in 0..last) {
+            if (text.regionMatches(start, needle, 0, needle.length, ignoreCase = true)) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun isScaleFactorActive(factor: Float): Boolean = factor > 0f && factor != 1.0f

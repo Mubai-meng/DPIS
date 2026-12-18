@@ -116,11 +116,17 @@ try {
                                 HOT_LOG_INTERVAL
                             )
                         }
-                        DebugStatsReporter.record(
-                            "textview-attach",
-                            thisObject.javaClass.name,
-                            thisObject.context
-                        )
+                        if (DpisLog.isLoggingEnabled()) {
+                            // record() itself returns early when logging is off,
+                            // but these arguments are evaluated by the caller:
+                            // the class name and the context getter were resolved
+                            // for every applied attach with no consumer.
+                            DebugStatsReporter.record(
+                                "textview-attach",
+                                thisObject.javaClass.name,
+                                thisObject.context
+                            )
+                        }
                     } else {
                         if (captureOpen) {
                             RuntimeHotPathEvents.skipped(

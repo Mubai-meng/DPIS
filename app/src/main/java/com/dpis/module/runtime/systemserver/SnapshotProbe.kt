@@ -170,7 +170,8 @@ object SnapshotProbe {
                 continue
             }
             try {
-                field.isAccessible = true
+                // getAllFields() marks each cached Field accessible once, so this
+                // full-field scan does not re-apply accessibility per probe.
                 val nested = field.get(target)
                 if (nested == null || nested === target || field.name == "this\$0") {
                     continue

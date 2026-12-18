@@ -1,7 +1,6 @@
 package com.dpis.module.runtime.font
 
 import android.content.Context
-import android.graphics.Canvas
 import android.widget.TextView
 import com.dpis.module.diagnostics.RuntimeHotPathEvents
 import com.dpis.module.fonts.hookdomain.Arbitration.FontDomainPlan
@@ -75,7 +74,14 @@ try {
         appliedMessage: String
     ) {
         if (!TextSizePolicy.isTargetPercentActive(targetPercent) || thisObject !is TextView) return
-        val detail = "view=${thisObject.javaClass.name}, factor=$factor, percent=$targetPercent"
+        // Diagnostics-only: begin/applied/end return immediately while no capture
+        // is open, so do not build the description on every setTextAppearance.
+        val detail: String? = if (RuntimeHotPathEvents.isCaptureOpen()) {
+            "view=" + thisObject.javaClass.name + ", factor=" + factor +
+                ", percent=" + targetPercent
+        } else {
+            null
+        }
         RuntimeHotPathEvents.begin(packageName, eventName, detail)
         try {
             if (ForceTextSizeTargets.applyTextViewSizeOverride(thisObject, factor, domainPlan)) {
@@ -94,40 +100,5 @@ try {
             ForceTextSizeDiagnostics.buildFontLogKey(packageName, logKey),
             "DPIS_FONT TextAppearance override: view=${thisObject.javaClass.name}, factor=$factor, percent=$targetPercent"
         )
-    }
-
-    private fun installTextViewDrawHook(
-        xposed: HookBackend,
-        textViewClass: Class<*>,
-        factor: Float,
-        targetPercent: Int?,
-        packageName: String?,
-        domainPlan: FontDomainPlan?
-    ) {
-        try {
-            val onDrawMethod = textViewClass.getDeclaredMethod("onDraw", Canvas::class.java)
-            xposed.hook(onDrawMethod)
-                .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
-                .intercept(Hooker { chain: HookBackend.Chain ->
-                    if (TextSizePolicy.isTargetPercentActive(targetPercent)) {
-                        val thisObject = chain.thisObject
-                        if (thisObject is TextView
-                            && true != ForceTextSizeHookRuntime.INTERNAL_UPDATE.get()
-                        ) {
-                            ForceTextSizeTargets.applyTextViewSizeOverride(
-                                thisObject,
-                                factor,
-                                domainPlan
-                            )
-                        }
-                    }
-                    chain.proceed()
-                })
-            ForceTextSizeDiagnostics.logIfChanged(
-                ForceTextSizeDiagnostics.buildFontLogKey(packageName, "textview-ondraw-hook"),
-                "DPIS_FONT TextView onDraw guard enabled"
-            )
-        } catch (ignored: Throwable) {
-        }
     }
 }

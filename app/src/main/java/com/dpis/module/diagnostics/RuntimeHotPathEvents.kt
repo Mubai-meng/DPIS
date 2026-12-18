@@ -66,6 +66,35 @@ object RuntimeHotPathEvents {
     fun isCaptureOpen(): Boolean =
         RuntimeEvents.isActive || RuntimeTransport.isCaptureActive
 
+    /**
+     * Lazy-detail overloads.
+     *
+     * The font and viewport hot routes build a five-part description (view class
+     * name, sizes, factor, percent) *before* calling a sink, and every sink above
+     * returns immediately when no capture is open — so without these overloads
+     * the common case is a discarded string allocation per callback. Because the
+     * detail is a lambda parameter of an `inline` function, the body is compiled
+     * into the caller: no closure allocation, and it only runs while a capture
+     * is actually open.
+     *
+     * The non-lazy overloads must stay for Java callers and for the paths that
+     * already hold a description.
+     */
+    inline fun kept(packageName: String?, routeName: String?, detail: () -> String?) {
+        if (!isCaptureOpen()) return
+        kept(packageName, null, routeName, detail())
+    }
+
+    inline fun skipped(packageName: String?, routeName: String?, detail: () -> String?) {
+        if (!isCaptureOpen()) return
+        skipped(packageName, null, routeName, detail())
+    }
+
+    inline fun applied(packageName: String?, routeName: String?, detail: () -> String?) {
+        if (!isCaptureOpen()) return
+        applied(packageName, null, routeName, detail())
+    }
+
     @JvmStatic
     fun begin(
         packageName: String?,

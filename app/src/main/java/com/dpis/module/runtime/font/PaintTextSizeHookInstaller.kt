@@ -28,6 +28,23 @@ internal object PaintTextSizeHookInstaller {
      */
     private val LAYOUT_PROBE_BUDGET = AtomicInteger(512)
 
+    /**
+     * Capture-scoped budget for the same probe.
+     *
+     * A capture used to walk the Java stack on *every* APPLY decision. In a
+     * scroll-heavy capture (AyuGram, 18,689 APPLY decisions in 48.9s) that is
+     * tens of thousands of full stack symbolications on the UI thread while the
+     * measured `begin`->`applied` percentiles stay at p50=7us, because the walk
+     * happens before `begin`. The walk is therefore invisible in the exported
+     * latency aggregate but still lands on the frame budget.
+     *
+     * The probe stays enabled during a capture so the evidence remains
+     * available, but [LayoutProbeSchedule] samples it instead of running it per
+     * mutation, and this budget caps it per process.
+     */
+    private val CAPTURE_PROBE_BUDGET = AtomicInteger(512)
+    private val captureProbeCounter = AtomicInteger(0)
+
     @Throws(ReflectiveOperationException::class)
     fun installPaintTextSizeHooks(
         xposed: HookBackend,
@@ -116,9 +133,8 @@ internal object PaintTextSizeHookInstaller {
                         // span/layout driven Paint.setTextSize calls are already
                         // absorbed by the provenance table above. Probe a bounded
                         // number of times per process instead of on every mutation,
-                        // and always probe while a capture is open so the evidence
-                        // stays available.
-                        if (captureOpen || LAYOUT_PROBE_BUDGET.get() > 0) {
+                        // and keep a sparse probe while a capture is open.
+                        if (shouldProbeLayoutOwnership(captureOpen)) {
                             val trace = Thread.currentThread().stackTrace
                             if (ForceTextSizeHookRuntime.isPaintSizeOwnedByTextLayout(trace)) {
                                 decision = MutationScheduler.decide(
@@ -129,9 +145,6 @@ internal object PaintTextSizeHookInstaller {
                                     detailSuffix =
                                         ForceTextSizeDiagnostics.summarizePaintFallbackStack(trace)
                                 }
-                            }
-                            if (!captureOpen) {
-                                LAYOUT_PROBE_BUDGET.decrementAndGet()
                             }
                         }
                     }
@@ -217,13 +230,54 @@ internal object PaintTextSizeHookInstaller {
                         )
                 ForceTextSizeDiagnostics.logCallerSample(packageName, sampleName)
                     }
-                    DebugStatsReporter.record(
-                        sampleName,
-                        thisObject.javaClass.getName(),
-                        null
-                    )
+                    // DebugStatsReporter.record() returns early when logging
+                    // is off, but the view class name is resolved by the caller,
+                    // so every APPLY used to allocate a class-name string with no
+                    // consumer. Check the switch before building the argument.
+                    if (DpisLog.isLoggingEnabled()) {
+                        DebugStatsReporter.record(
+                            sampleName,
+                            thisObject.javaClass.getName(),
+                            null
+                        )
+                    }
                     result
                 })
+    }
+
+    /**
+     * Decides whether this APPLY decision may spend a full Java stack walk on
+     * the layout-ownership probe. Both paths are bounded per process; the
+     * capture path is also sampled by [LayoutProbeSchedule] so an open capture
+     * cannot re-introduce the per-mutation walk that the non-capture budget
+     * already removed.
+     */
+    private fun shouldProbeLayoutOwnership(captureOpen: Boolean): Boolean {
+        if (!captureOpen) {
+            return claimProbeOnce(LAYOUT_PROBE_BUDGET)
+        }
+        val decisionIndex = captureProbeCounter.getAndIncrement()
+        if (!LayoutProbeSchedule.shouldProbe(decisionIndex, true)) {
+            return false
+        }
+        return claimProbeOnce(CAPTURE_PROBE_BUDGET)
+    }
+
+    /**
+     * Claims one unit from a per-process probe allowance.
+     *
+     * This used to be `budget.getAndDecrement() > 0` on every APPLY decision.
+     * That keeps paying a locked read-modify-write on the UI thread long after
+     * the allowance is gone, and because the counter keeps decreasing it wraps
+     * past `Int.MIN_VALUE` back to a positive value and silently re-enables the
+     * full stack walk. Reading the counter first turns the exhausted path into
+     * a single volatile load and leaves the counter at zero.
+     */
+    private fun claimProbeOnce(budget: AtomicInteger): Boolean {
+        if (budget.get() <= 0) {
+            return false
+        }
+        return budget.getAndDecrement() > 0
     }
 
     @JvmStatic

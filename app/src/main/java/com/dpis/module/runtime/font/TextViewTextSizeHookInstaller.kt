@@ -72,11 +72,15 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.kept(
                             packageName,
-                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit),
-                            ("reason=current_target, view=" + thisObject.javaClass.name
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
+                        ) {
+                            "reason=current_target, view=" +
+                                thisObject.javaClass.name +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         return@Hooker null
                     }
                     val result =
@@ -95,12 +99,17 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit),
-                            ("reason=known_applied, view=" + thisObject.javaClass.name
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
+                        ) {
+                            "reason=known_applied, view=" +
+                                thisObject.javaClass.name +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.markAppliedTargetSize(thisObject, originalPx, factor)
                         return@Hooker result
                     }
@@ -112,14 +121,21 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=scaled_density_at_target, view=" + thisObject.javaClass.name
-                                    + ", density=" + displayMetrics.density
-                                    + ", scaledDensity=" + displayMetrics.scaledDensity
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=scaled_density_at_target, view=" +
+                                thisObject.javaClass.name +
+                                ", density=" +
+                                displayMetrics.density +
+                                ", scaledDensity=" +
+                                displayMetrics.scaledDensity +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.recordResourcesHandledTextSize(
                             thisObject,
                             originalPx,
@@ -131,13 +147,19 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (!shouldForceUnit) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit),
-                            ("reason=domain_disabled, unit=" + unit
-                                    + ", view=" + thisObject.javaClass.name
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
+                        ) {
+                            "reason=domain_disabled, unit=" +
+                                unit +
+                                ", view=" +
+                                thisObject.javaClass.name +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.recordTextViewBase(thisObject, originalPx, factor)
                         return@Hooker result
                     }
@@ -153,9 +175,13 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     )
                     if (schedule.action() != MutationScheduler.Action.APPLY) {
                         if (schedule.action() == MutationScheduler.Action.KEEP_CURRENT) {
-                            RuntimeHotPathEvents.kept(packageName, ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit),
-                                "reason=scheduler_keep, view=" + thisObject.javaClass.name
-                            )
+                            RuntimeHotPathEvents.kept(
+                                packageName,
+                                ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
+                            ) {
+                                "reason=scheduler_keep, view=" +
+                                    thisObject.javaClass.name
+                            }
                             return@Hooker null
                         }
                         return@Hooker result
@@ -163,23 +189,42 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (!ForceTextSizeTargets.shouldApplyTargetSize(thisObject, forcedPx)) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit),
-                            ("reason=no_change, unit=" + unit
-                                    + ", view=" + thisObject.javaClass.name
-                                    + ", in=" + originalPx
-                                    + ", out=" + forcedPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
+                        ) {
+                            "reason=no_change, unit=" +
+                                unit +
+                                ", view=" +
+                                thisObject.javaClass.name +
+                                ", in=" +
+                                originalPx +
+                                ", out=" +
+                                forcedPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         return@Hooker result
                     }
                     val routeName = ForceTextSizeHookRuntime.routeNameForTextViewSetTextSize(unit)
-                    val detail = ("unit=" + unit
-                            + ", view=" + thisObject.javaClass.name
-                            + ", in=" + originalPx
-                            + ", out=" + forcedPx
-                            + ", factor=" + factor
-                            + ", percent=" + targetPercent)
+                    // begin/applied/end all return immediately without a
+                    // capture, so the description is diagnostics-only.
+                    val detail: String? = if (RuntimeHotPathEvents.isCaptureOpen()) {
+                        "unit=" +
+                            unit +
+                            ", view=" +
+                            thisObject.javaClass.name +
+                            ", in=" +
+                            originalPx +
+                            ", out=" +
+                            forcedPx +
+                            ", factor=" +
+                            factor +
+                            ", percent=" +
+                            targetPercent
+                    } else {
+                        null
+                    }
                     applyForcedTextSizeAndRecord(
                         xposed,
                         packageName,
@@ -209,11 +254,13 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                         )
                         ForceTextSizeDiagnostics.logCallerSample(packageName, "text-size-unit")
                     }
-                    DebugStatsReporter.recordUnit(
-                        unit,
-                        thisObject.javaClass.name,
-                        thisObject.context
-                    )
+                    if (DpisLog.isLoggingEnabled()) {
+                        DebugStatsReporter.recordUnit(
+                            unit,
+                            thisObject.javaClass.name,
+                            thisObject.context
+                        )
+                    }
                     result
                 })
             val setTextSizeFloatMethod =
@@ -262,11 +309,15 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.kept(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=current_target, view=" + thisObject.javaClass.name
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=current_target, view=" +
+                                thisObject.javaClass.name +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         return@Hooker null
                     }
                     val result =
@@ -285,12 +336,17 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=known_applied, view=" + thisObject.javaClass.name
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=known_applied, view=" +
+                                thisObject.javaClass.name +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.markAppliedTargetSize(thisObject, originalPx, factor)
                         return@Hooker result
                     }
@@ -301,14 +357,21 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     ) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=scaled_density_at_target, view=" + thisObject.javaClass.name
-                                    + ", density=" + displayMetrics.density
-                                    + ", scaledDensity=" + displayMetrics.scaledDensity
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=scaled_density_at_target, view=" +
+                                thisObject.javaClass.name +
+                                ", density=" +
+                                displayMetrics.density +
+                                ", scaledDensity=" +
+                                displayMetrics.scaledDensity +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.recordResourcesHandledTextSize(
                             thisObject,
                             originalPx,
@@ -319,12 +382,17 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (!(domainPlan == null || domainPlan.textViewSpRewriteEnabled)) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=domain_disabled, view=" + thisObject.javaClass.name
-                                    + ", px=" + originalPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=domain_disabled, view=" +
+                                thisObject.javaClass.name +
+                                ", px=" +
+                                originalPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         ForceTextSizeTargets.recordTextViewBase(thisObject, originalPx, factor)
                         return@Hooker result
                     }
@@ -340,9 +408,13 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     )
                     if (schedule.action() != MutationScheduler.Action.APPLY) {
                         if (schedule.action() == MutationScheduler.Action.KEEP_CURRENT) {
-                            RuntimeHotPathEvents.kept(packageName, "textview_sp_rewrite",
-                                "reason=scheduler_keep, view=" + thisObject.javaClass.name
-                            )
+                            RuntimeHotPathEvents.kept(
+                                packageName,
+                                "textview_sp_rewrite"
+                            ) {
+                                "reason=scheduler_keep, view=" +
+                                    thisObject.javaClass.name
+                            }
                             return@Hooker null
                         }
                         return@Hooker result
@@ -350,20 +422,37 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                     if (!ForceTextSizeTargets.shouldApplyTargetSize(thisObject, forcedPx)) {
                         RuntimeHotPathEvents.skipped(
                             packageName,
-                            "textview_sp_rewrite",
-                            ("reason=no_change, view=" + thisObject.javaClass.name
-                                    + ", in=" + originalPx
-                                    + ", out=" + forcedPx
-                                    + ", factor=" + factor
-                                    + ", percent=" + targetPercent)
-                        )
+                            "textview_sp_rewrite"
+                        ) {
+                            "reason=no_change, view=" +
+                                thisObject.javaClass.name +
+                                ", in=" +
+                                originalPx +
+                                ", out=" +
+                                forcedPx +
+                                ", factor=" +
+                                factor +
+                                ", percent=" +
+                                targetPercent
+                        }
                         return@Hooker result
                     }
-                    val detail = ("view=" + thisObject.javaClass.name
-                            + ", in=" + originalPx
-                            + ", out=" + forcedPx
-                            + ", factor=" + factor
-                            + ", percent=" + targetPercent)
+                    // begin/applied/end all return immediately without a
+                    // capture, so the description is diagnostics-only.
+                    val detail: String? = if (RuntimeHotPathEvents.isCaptureOpen()) {
+                        "view=" +
+                            thisObject.javaClass.name +
+                            ", in=" +
+                            originalPx +
+                            ", out=" +
+                            forcedPx +
+                            ", factor=" +
+                            factor +
+                            ", percent=" +
+                            targetPercent
+                    } else {
+                        null
+                    }
                     applyForcedTextSizeAndRecord(
                         xposed,
                         packageName,
@@ -393,11 +482,13 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
                         )
                         ForceTextSizeDiagnostics.logCallerSample(packageName, "text-size-float")
                     }
-                    DebugStatsReporter.record(
-                        "text-size-float",
-                        thisObject.javaClass.name,
-                        thisObject.context
-                    )
+                    if (DpisLog.isLoggingEnabled()) {
+                        DebugStatsReporter.record(
+                            "text-size-float",
+                            thisObject.javaClass.name,
+                            thisObject.context
+                        )
+                    }
                     result
                 })
     }
@@ -449,7 +540,7 @@ val setTextSizeMethod = textViewClass.getDeclaredMethod(
         factor: Float,
         unit: Int,
         routeName: String,
-        detail: String,
+        detail: String?,
         hookId: String,
         appliedMessage: String
     ) {

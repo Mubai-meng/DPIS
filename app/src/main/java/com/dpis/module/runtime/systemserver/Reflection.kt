@@ -58,9 +58,10 @@ object Reflection {
         if (target == null) {
             return null
         }
+        // The cache marks a Field accessible once when it is resolved, so the
+        // read path no longer pays `setAccessible` on every probe.
         val field = cache.findField(target.javaClass, fieldName) ?: return null
         return try {
-            field.isAccessible = true
             field.get(target)
         } catch (_: ReflectiveOperationException) {
             null

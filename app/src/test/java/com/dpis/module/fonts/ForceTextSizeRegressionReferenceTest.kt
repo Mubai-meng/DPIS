@@ -308,12 +308,21 @@ class ForceTextSizeRegressionReferenceTest {
 
         // Capturing the Java stack on every APPLY decision was the dominant cost
         // of the Paint.setTextSize hook (>7us per call). It must stay behind the
-        // bounded probe / capture gate instead of running unconditionally.
-        val probeGate = source.indexOf("LAYOUT_PROBE_BUDGET.get() > 0")
+        // bounded probe gate instead of running unconditionally.
+        val probeGate = source.indexOf("shouldProbeLayoutOwnership(captureOpen)")
         val stackWalk = source.indexOf("Thread.currentThread().stackTrace")
         assertTrue(probeGate >= 0)
         assertTrue(stackWalk > probeGate)
-        assertTrue(source.contains("LAYOUT_PROBE_BUDGET.decrementAndGet()"))
+        // Both allowances must stop at zero: a bare `getAndDecrement()` keeps a
+        // locked read-modify-write on every APPLY after the budget is spent and
+        // wraps back into a positive value after 2^31 calls.
+        assertTrue(source.contains("claimProbeOnce(LAYOUT_PROBE_BUDGET)"))
+        assertFalse(source.contains("LAYOUT_PROBE_BUDGET.getAndDecrement()"))
+        // An open capture must not re-introduce the per-mutation walk: the
+        // capture path is sampled by LayoutProbeSchedule and capped per process.
+        assertTrue(source.contains("LayoutProbeSchedule.shouldProbe("))
+        assertTrue(source.contains("claimProbeOnce(CAPTURE_PROBE_BUDGET)"))
+        assertFalse(source.contains("CAPTURE_PROBE_BUDGET.getAndDecrement()"))
         // Detail descriptions are diagnostics-only; they must not be built when
         // no capture can consume them.
         assertTrue(source.contains("RuntimeHotPathEvents.isCaptureOpen()"))

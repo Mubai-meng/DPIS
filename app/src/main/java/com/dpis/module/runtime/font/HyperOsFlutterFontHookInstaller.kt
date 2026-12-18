@@ -48,22 +48,71 @@ class HyperOsFlutterFontHookInstaller private constructor() {
 
         private fun probesEnabled(): Boolean = BuildConfig.DEBUG || DpisLog.isLoggingEnabled()
 
-        private val FLUTTER_PROBE_EXECUTOR: ScheduledExecutorService =
-            Executors.newSingleThreadScheduledExecutor { runnable ->
-                Thread(runnable, "dpis-flutter-probe").apply { isDaemon = true }
-            }
+        private const val FLUTTER_MARKER = "flutter"
         private const val MAX_FLUTTER_VIEW_ATTACH_PROBES = 8
         private const val MAX_FRAME_PROBES = 12
-        private val FLUTTER_VIEW_ATTACH_PROBE_BUDGET = AtomicInteger(MAX_FLUTTER_VIEW_ATTACH_PROBES)
-        private val FRAME_PROBE_BUDGET = AtomicInteger(MAX_FRAME_PROBES)
+        private val FLUTTER_VIEW_ATTACH_PROBE_BUDGET = ProbeBudget(MAX_FLUTTER_VIEW_ATTACH_PROBES)
+        private val FLUTTER_VIEW_ATTACH_PROBE_INSTALLED = AtomicBoolean()
+        private val FRAME_PROBE_BUDGET = ProbeBudget(MAX_FRAME_PROBES)
         private const val MAX_VIEW_ROOT_PROBES = 16
-        private val VIEW_ROOT_PROBE_BUDGET = AtomicInteger(MAX_VIEW_ROOT_PROBES)
+        private val VIEW_ROOT_PROBE_BUDGET = ProbeBudget(MAX_VIEW_ROOT_PROBES)
         private val VIEW_ROOT_PROBE_INSTALLED = AtomicBoolean()
         private const val MAX_HANDLER_PROBES = 12
-        private val HANDLER_PROBE_BUDGET = AtomicInteger(MAX_HANDLER_PROBES)
+        private val HANDLER_PROBE_BUDGET = ProbeBudget(MAX_HANDLER_PROBES)
         private val HANDLER_PROBE_INSTALLED = AtomicBoolean()
         private val ASSET_MANAGER_PROBE_INSTALLED = AtomicBoolean()
-        private val ASSET_MANAGER_PROBE_BUDGET = AtomicInteger(12)
+        private val ASSET_MANAGER_PROBE_BUDGET = ProbeBudget(12)
+        private const val MAX_ACTIVITY_RESUME_PROBES = 8
+        private val ACTIVITY_RESUME_PROBE_BUDGET = ProbeBudget(MAX_ACTIVITY_RESUME_PROBES)
+
+        /**
+         * Not created until a probe is actually scheduled, so a process that never
+         * enables probes does not keep a scheduler thread alive for its lifetime.
+         */
+        private fun flutterProbeExecutor(): ScheduledExecutorService =
+            FlutterProbeExecutorHolder.INSTANCE
+
+        private object FlutterProbeExecutorHolder {
+            val INSTANCE: ScheduledExecutorService =
+                Executors.newSingleThreadScheduledExecutor { runnable ->
+                    Thread(runnable, "dpis-flutter-probe").apply { isDaemon = true }
+                }
+        }
+
+        /**
+         * One-shot probe allowance.
+         *
+         * These probes hang off framework methods that run per message, per frame,
+         * or per asset open and stay installed for the whole process lifetime.
+         * `AtomicInteger.getAndDecrement()` is a locked read-modify-write, so paying
+         * it after the allowance is exhausted is pure cache-line contention on the
+         * app's busiest threads; the counter also wraps past `Integer.MIN_VALUE`
+         * and silently re-enables the probe. The volatile flag turns the exhausted
+         * path into a single plain read and the counter stops at zero.
+         */
+        private class ProbeBudget(max: Int) {
+            private val remainingCount = AtomicInteger(max)
+            @Volatile
+            private var exhausted = false
+
+            fun tryAcquire(): Boolean {
+                if (exhausted) {
+                    return false
+                }
+                if (remainingCount.getAndDecrement() > 0) {
+                    return true
+                }
+                exhausted = true
+                return false
+            }
+
+            fun isExhausted(): Boolean = exhausted
+
+            fun remaining(): Int {
+                val value = remainingCount.get()
+                return if (value > 0) value else 0
+            }
+        }
 
         @JvmStatic
         fun install(
@@ -293,12 +342,15 @@ class HyperOsFlutterFontHookInstaller private constructor() {
         ) {
             xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                 val result = chain.proceed()
+                // Asset opens happen for every asset in the process. Once the
+                // allowance is spent, skip the argument scan entirely instead
+                // of calling toString() on every parameter.
+                if (ASSET_MANAGER_PROBE_BUDGET.isExhausted()) {
+                    return@intercept result
+                }
                 for (argument in chain.args) {
-                    if (argument != null && isFontAssetName(argument.toString())) {
-                        val remaining = ASSET_MANAGER_PROBE_BUDGET.getAndDecrement()
-                        if (remaining >
-                            0
-                        ) {
+                    if (argument is String && isFontAssetName(argument)) {
+                        if (ASSET_MANAGER_PROBE_BUDGET.tryAcquire()) {
                             DpisLog
                                 .i(
                                     "DPIS_FONT Flutter Java asset open observed: package=$packageName, method=$methodName, asset=$argument",
@@ -312,8 +364,16 @@ class HyperOsFlutterFontHookInstaller private constructor() {
         }
 
         private fun isFontAssetName(name: String): Boolean {
-            val lower = name.lowercase(java.util.Locale.ROOT)
-            return lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc")
+            // Called for every asset open until the probe allowance is spent, so it
+            // must not build a lowercased copy of the name.
+            return endsWithIgnoreCase(name, ".ttf") ||
+                endsWithIgnoreCase(name, ".otf") ||
+                endsWithIgnoreCase(name, ".ttc")
+        }
+
+        private fun endsWithIgnoreCase(text: String, suffix: String): Boolean {
+            val offset = text.length - suffix.length
+            return offset >= 0 && text.regionMatches(offset, suffix, 0, suffix.length, ignoreCase = true)
         }
 
         private fun installHandlerDispatchProbe(
@@ -325,8 +385,12 @@ class HyperOsFlutterFontHookInstaller private constructor() {
                 val method = Handler::class.java.getDeclaredMethod("dispatchMessage", Message::class.java)
                 xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
-                    val remaining = HANDLER_PROBE_BUDGET.getAndDecrement()
-                    if (remaining > 0) logGenericFlutterProbe(packageName, "handler-$remaining")
+                    // dispatchMessage runs for every message on every handler
+                    // in the process; after the allowance is spent this must
+                    // stay a single plain read.
+                    if (HANDLER_PROBE_BUDGET.tryAcquire()) {
+                        logGenericFlutterProbe(packageName, "handler-${HANDLER_PROBE_BUDGET.remaining()}")
+                    }
                     result
                 }
                 DpisLog.i("DPIS_FONT Handler dispatch Flutter probe ready for $packageName")
@@ -357,8 +421,9 @@ class HyperOsFlutterFontHookInstaller private constructor() {
                 }
                 xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
-                    val remaining = VIEW_ROOT_PROBE_BUDGET.getAndDecrement()
-                    if (remaining > 0) logGenericFlutterProbe(packageName, "view-root-$remaining")
+                    if (VIEW_ROOT_PROBE_BUDGET.tryAcquire()) {
+                        logGenericFlutterProbe(packageName, "view-root-${VIEW_ROOT_PROBE_BUDGET.remaining()}")
+                    }
                     result
                 }
                 DpisLog.i("DPIS_FONT ViewRoot traversal Flutter probe ready for $packageName")
@@ -378,8 +443,9 @@ class HyperOsFlutterFontHookInstaller private constructor() {
                 try {
                     xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                         val result = chain.proceed()
-                        val remaining = FRAME_PROBE_BUDGET.getAndDecrement()
-                        if (remaining > 0) logGenericFlutterProbe(packageName, "frame-$remaining")
+                        if (FRAME_PROBE_BUDGET.tryAcquire()) {
+                            logGenericFlutterProbe(packageName, "frame-${FRAME_PROBE_BUDGET.remaining()}")
+                        }
                         result
                     }
                     DpisLog.i("DPIS_FONT Choreographer frame Flutter probe ready: method=${method.name} for $packageName")
@@ -405,7 +471,12 @@ class HyperOsFlutterFontHookInstaller private constructor() {
                 val method = Activity::class.java.getDeclaredMethod("onResume")
                 xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
-                    logGenericFlutterProbe(packageName, "activity-resume")
+                    // Every resume used to run the status probe, which calls
+                    // into native code and may read /proc/self/maps, on the
+                    // UI thread. Bound it like the other probes.
+                    if (ACTIVITY_RESUME_PROBE_BUDGET.tryAcquire()) {
+                        logGenericFlutterProbe(packageName, "activity-resume")
+                    }
                     result
                 }
                 DpisLog.i("DPIS_FONT Activity resume Flutter probe ready for $packageName")
@@ -414,18 +485,29 @@ class HyperOsFlutterFontHookInstaller private constructor() {
             }
         }
 
+        /**
+         * Installs the `View.onAttachedToWindow()` observer once per process.
+         *
+         * `installConfigured` is reached from both `install()` (reason "font-scale")
+         * and `installTypefaceProbe()` (reason "typeface"), so an app that has both
+         * a typeface override and a font-size target configured used to install two
+         * identical hooks on the same framework method and paid the intercept twice
+         * for every view attach.
+         */
         private fun installFlutterViewAttachProbe(
             xposed: HookBackend?,
             packageName: String,
         ) {
-            if (xposed == null) return
+            if (xposed == null || !FLUTTER_VIEW_ATTACH_PROBE_INSTALLED.compareAndSet(false, true)) {
+                return
+            }
             try {
                 val method = View::class.java.getDeclaredMethod("onAttachedToWindow")
                 xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE).intercept { chain ->
                     val result = chain.proceed()
                     val view = chain.thisObject
                     if (view != null && isFlutterViewClassName(view.javaClass.name) &&
-                        FLUTTER_VIEW_ATTACH_PROBE_BUDGET.getAndDecrement() > 0
+                        FLUTTER_VIEW_ATTACH_PROBE_BUDGET.tryAcquire()
                     ) {
                         logGenericFlutterProbe(packageName, "flutter-view-attached ${view.javaClass.name}")
                     }
@@ -433,6 +515,7 @@ class HyperOsFlutterFontHookInstaller private constructor() {
                 }
                 DpisLog.i("DPIS_FONT Flutter view attach probe ready for $packageName")
             } catch (throwable: Throwable) {
+                FLUTTER_VIEW_ATTACH_PROBE_INSTALLED.set(false)
                 DpisLog.e("DPIS_FONT Flutter view attach probe failed for $packageName", throwable)
             }
         }
@@ -440,8 +523,27 @@ class HyperOsFlutterFontHookInstaller private constructor() {
         @JvmStatic
         fun isFlutterViewClassNameForTest(className: String?): Boolean = isFlutterViewClassName(className)
 
-        private fun isFlutterViewClassName(className: String?): Boolean =
-            !className.isNullOrEmpty() && className.lowercase(java.util.Locale.ROOT).contains("flutter")
+        /**
+         * Matches "flutter" anywhere in the class name, without allocating.
+         *
+         * This runs for *every* `View.onAttachedToWindow()` in the process, not just
+         * for TextView, so the previous `lowercase().contains(...)` built a throwaway
+         * String on the UI thread per attach - the same defect already fixed in
+         * [isFontAssetName]. `regionMatches(ignoreCase)` walks the existing char
+         * array, so the result is identical and the allocation is gone.
+         */
+        private fun isFlutterViewClassName(className: String?): Boolean {
+            if (className == null || className.length < FLUTTER_MARKER.length) {
+                return false
+            }
+            val last = className.length - FLUTTER_MARKER.length
+            for (index in 0..last) {
+                if (className.regionMatches(index, FLUTTER_MARKER, 0, FLUTTER_MARKER.length, ignoreCase = true)) {
+                    return true
+                }
+            }
+            return false
+        }
 
         private fun <T> nativeCall(
             stage: String,
@@ -565,31 +667,25 @@ class HyperOsFlutterFontHookInstaller private constructor() {
 
         private fun scheduleDelayedGenericFlutterProbe(packageName: String) {
             for (delay in longArrayOf(500L, 1500L, 3500L, 7000L)) {
-                FLUTTER_PROBE_EXECUTOR.schedule({ logGenericFlutterProbe(packageName, "delayed-${delay}ms") }, delay, TimeUnit.MILLISECONDS)
+                flutterProbeExecutor().schedule({ logGenericFlutterProbe(packageName, "delayed-${delay}ms") }, delay, TimeUnit.MILLISECONDS)
             }
         }
 
         private fun scheduleOneShotThreadGenericFlutterProbe(packageName: String) {
-            Thread({
-                try {
-                    Thread.sleep(8000L)
-                    logGenericFlutterProbe(packageName, "thread-delayed-8000ms")
-                } catch (interruptedException: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    DpisLog.e("DPIS_FONT thread-delayed Flutter probe interrupted: package=$packageName", interruptedException)
-                } catch (throwable: Throwable) {
-                    DpisLog.e("DPIS_FONT thread-delayed Flutter probe failed: package=$packageName", throwable)
-                }
-            }, "dpis-flutter-status").apply {
-                isDaemon = true
-                start()
-            }
+            // Reuse the scheduled executor instead of parking a dedicated thread on
+            // an 8s sleep: the probe point is identical and one less thread is
+            // created per hooked Flutter process.
+            flutterProbeExecutor().schedule(
+                { logGenericFlutterProbe(packageName, "thread-delayed-8000ms") },
+                8000L,
+                TimeUnit.MILLISECONDS,
+            )
             DpisLog.i("DPIS_FONT thread-delayed Flutter probe scheduled for $packageName")
         }
 
         private fun scheduleLateMapsProbe(packageName: String) {
             for (delay in longArrayOf(8000L, 15000L, 25000L)) {
-                FLUTTER_PROBE_EXECUTOR
+                flutterProbeExecutor()
                     .schedule({ logMappedLibraries(packageName, "maps-delayed-${delay}ms") }, delay, TimeUnit.MILLISECONDS)
             }
         }
@@ -599,24 +695,49 @@ class HyperOsFlutterFontHookInstaller private constructor() {
             source: String,
         ) {
             try {
-                val app = findMappedLibraryBaseForTest("libapp.so") != 0L
-                val flutter = findMappedLibraryBaseForTest("libflutter.so") != 0L
-                val dpis = findMappedLibraryBaseForTest("libdpis_native.so") != 0L
-                val webview = findMappedLibraryBaseForTest("libwebviewchromium") != 0L || findMappedLibraryBaseForTest("webview") != 0L
+                // One read for all five questions: the previous version opened and
+                // parsed /proc/self/maps once per library, at eight and fifteen and
+                // twenty-five seconds after install.
+                val maps = readSelfMapsForProbe()
                 DpisLog
                     .i(
-                        "DPIS_FONT Flutter late maps probe: package=$packageName, source=$source, libapp=$app, libflutter=$flutter, libdpisNative=$dpis, webview=$webview",
+                        "DPIS_FONT Flutter late maps probe: package=$packageName, source=$source, libapp=${maps.contains("libapp.so")}, libflutter=${maps.contains("libflutter.so")}, libdpisNative=${maps.contains("libdpis_native.so")}, webview=${maps.contains("libwebviewchromium") || maps.contains("webview")}",
                     )
             } catch (throwable: Throwable) {
                 DpisLog.e("DPIS_FONT Flutter late maps probe failed: package=$packageName, source=$source", throwable)
             }
         }
 
+        private fun readSelfMapsForProbe(): String {
+            val builder = StringBuilder(64 * 1024)
+            try {
+                BufferedReader(FileReader("/proc/self/maps")).use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        builder.append(line).append('\n')
+                    }
+                }
+            } catch (_: IOException) {
+                return ""
+            }
+            return builder.toString()
+        }
+
         private fun scheduleMainThreadGenericFlutterProbe(packageName: String) {
             try {
                 val handler = Handler(Looper.getMainLooper())
                 for (delay in longArrayOf(500L, 1500L, 3500L, 7000L, 12000L)) {
-                    handler.postDelayed({ logGenericFlutterProbe(packageName, "main-delayed-${delay}ms") }, delay)
+                    handler.postDelayed({
+                        // Main-thread reachability only. The status probe reads
+                        // /proc/self/maps, which must not run on the UI thread while
+                        // the app is starting or scrolling; the same status is
+                        // collected on the background probe executor.
+                        if (probesEnabled()) {
+                            DpisLog.i(
+                                "DPIS_FONT Flutter main-thread probe tick: package=$packageName, source=main-delayed-${delay}ms",
+                            )
+                        }
+                    }, delay)
                 }
             } catch (throwable: Throwable) {
                 DpisLog.e("DPIS_FONT main-thread Flutter probe schedule failed: package=$packageName", throwable)
