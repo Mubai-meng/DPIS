@@ -96,6 +96,39 @@ mode, which unifies `Configuration.fontScale` and `DisplayMetrics` on the
 app-process read path without going through `system_server` `config-dispatch`,
 so it removes the mismatch without provoking a relaunch.
 
+The app-process `ActivityThread.handleConfigurationChanged` write keeps the
+target on later dispatches, so an app that re-reads `Configuration.fontScale`
+after a configuration change no longer falls back to the base value. The
+launch-only rule therefore applies to `system_server` only; the process-local
+copy is still owned by system emulation.
+
+## Runtime Configuration Dispatches
+
+`system_server` still writes `FONT_SCALE` at launch only. To keep the copies consistent
+without asking `system_server` to touch a running config, the app process re-asserts the
+target before the new configuration is applied. That write is process-local: it cannot
+change the relaunch decision `system_server` already made, and it removes the base/target
+split described above.
+
+The re-assert is installed on both dispatch owners, because the dispatch moved in recent
+frameworks: `ActivityThread` keeps `handleConfigurationChanged` only as a thin entry,
+while the actual dispatch runs through the configuration controller, which is what every
+`Configuration` callback is derived from (verified in the dumped ColorOS `framework`).
+The controller's class name is not stable across releases: Android 14/15 declare it as
+`ActivityThread$ConfigurationController`, while Android 16 (the ColorOS build on the
+device used for this verification) extracted it into the package-private
+`android.app.ConfigurationController`. The installer probes both names and hooks every
+matching owner, because a single fixed name silently skipped the real dispatch with
+`ClassNotFoundException` and left the re-assert unreachable.
+The hook rewrites the incoming configuration before `chain.proceed()`, so the ColorOS
+configuration extension and the app's own `onConfigurationChanged` receivers already
+observe the target.
+
+The re-assert resolves the value with the same call the Resources write route uses, so a
+package that Compose suppression deliberately pins to its base keeps that decision here
+too. Two writers that resolved differently would reintroduce the split in the opposite
+direction.
+
 ## App-Specific Evidence
 
 App-specific repros, such as flicker in a video app or social app, are evidence
