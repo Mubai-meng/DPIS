@@ -140,6 +140,7 @@ internal class QuickConfigComposeEditor(
                 destination,
                 createActions(currentItem, currentDraft),
                 editorSession,
+                activity.hookConfigStore?.isSettingsValueSyncEnabled(currentItem.packageName) ?: true,
             ),
         )
     }
@@ -191,6 +192,12 @@ internal class QuickConfigComposeEditor(
             override fun setDpisEnabled(enabled: Boolean): Boolean =
                 setDpisEnabled(currentItem.packageName, enabled)
 
+            override fun setSettingsValueSyncEnabled(enabled: Boolean): Boolean =
+                activity.hookConfigStore?.setSettingsValueSyncEnabled(
+                    currentItem.packageName,
+                    enabled,
+                ) ?: false
+
             override fun executeProcessAction(action: AppConfigProcessAction) {
                 onProcessAction(currentItem, action)
             }
@@ -209,6 +216,7 @@ internal class QuickConfigComposeEditor(
         },
         currentItem,
         currentDraft,
+        activity.hookConfigStore?.isSettingsValueSyncEnabled(currentItem.packageName) ?: true,
     )
 
     private fun applyDraft(next: EditorDraft) {

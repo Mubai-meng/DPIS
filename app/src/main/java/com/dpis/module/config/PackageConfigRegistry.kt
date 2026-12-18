@@ -127,7 +127,12 @@ internal object PackageConfigRegistry {
         PackageConfigKeySpec.string("font.", ".mode", ::keyForFontMode, ::isFieldRewriteFontMode),
         PackageConfigKeySpec.string("font.", ".hook_domains", ::keyForFontHookDomains),
         PackageConfigKeySpec.booleanValue("target.", ".dpis_enabled", false, ::keyForDpisEnabled),
-        PackageConfigKeySpec.rangedInteger("wechat.", ".dpi", WechatDpiConfig.MIN_DPI, WechatDpiConfig.MAX_DPI, ::keyForWechatDpi, WechatDpiConfig::appliesTo)
+        PackageConfigKeySpec.rangedInteger("wechat.", ".dpi", WechatDpiConfig.MIN_DPI, WechatDpiConfig.MAX_DPI, ::keyForWechatDpi, WechatDpiConfig::appliesTo),
+        // Default-on switch: only the disabled state is persisted, so an absent key keeps
+        // settings-value sync enabled and keeps legacy installs unchanged.
+        PackageConfigKeySpec.booleanValue(
+            "font.", ".settings_value_sync", false, ::keyForSettingsValueSync
+        )
     )
 
     val aggregatedConfigKeys: Array<PackageConfigKeySpec> = arrayOf(
@@ -141,7 +146,10 @@ internal object PackageConfigRegistry {
         PackageConfigKeySpec.string("package_config.", ".font.mode", ::keyForPackageFontMode, ::isFieldRewriteFontMode),
         PackageConfigKeySpec.string("package_config.", ".font.hook_domains", ::keyForPackageFontHookDomains),
         PackageConfigKeySpec.booleanValue("package_config.", ".target.dpis_enabled", false, ::keyForPackageDpisEnabled),
-        PackageConfigKeySpec.rangedInteger("package_config.", ".app.wechat_dpi", WechatDpiConfig.MIN_DPI, WechatDpiConfig.MAX_DPI, ::keyForPackageWechatDpi, WechatDpiConfig::appliesTo)
+        PackageConfigKeySpec.rangedInteger("package_config.", ".app.wechat_dpi", WechatDpiConfig.MIN_DPI, WechatDpiConfig.MAX_DPI, ::keyForPackageWechatDpi, WechatDpiConfig::appliesTo),
+        PackageConfigKeySpec.booleanValue(
+            "package_config.", ".font.settings_value_sync", false, ::keyForPackageSettingsValueSync
+        )
     )
 
     val templateConfigKeys: Array<PackageConfigKeyFactory> = arrayOf(
@@ -200,6 +208,9 @@ internal object PackageConfigRegistry {
     fun keyForPackageDpisEnabled(packageName: String) = "package_config.$packageName.target.dpis_enabled"
     fun keyForFontHookDomains(packageName: String) = "font.$packageName.hook_domains"
     fun keyForPackageFontHookDomains(packageName: String) = "package_config.$packageName.font.hook_domains"
+    fun keyForSettingsValueSync(packageName: String) = "font.$packageName.settings_value_sync"
+    fun keyForPackageSettingsValueSync(packageName: String) =
+        "package_config.$packageName.font.settings_value_sync"
     fun keyForWechatDpi(packageName: String) = "wechat.$packageName.dpi"
     fun keyForPackageWechatDpi(packageName: String) = "package_config.$packageName.app.wechat_dpi"
 }

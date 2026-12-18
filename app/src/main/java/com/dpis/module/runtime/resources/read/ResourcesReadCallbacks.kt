@@ -387,6 +387,12 @@ internal class ResourcesReadCallbacks(
         }
         try {
             val config = result.configuration
+            // System emulation owns the process-wide system Resources as well. An app
+            // that reads Resources.getSystem().configuration.fontScale would otherwise
+            // keep observing the system base while its own Resources already report the
+            // target, and could derive layout from the wrong value.
+            val systemResourcesFontOverride =
+                configurationFontOverrideEnabled || metricsTargetFontOverrideEnabled
             ResourcesReadHooker.applyConfigurationOverride(
                 result, config, packageName, store,
                 "ResourcesRead(getSystem)",
@@ -396,7 +402,7 @@ internal class ResourcesReadCallbacks(
                 // the app ratio here feeds transformed density
                 // back into Display and compounds the scale.
                 false,
-                configurationFontOverrideEnabled,
+                systemResourcesFontOverride,
                 runtimePolicy
             )
             val metrics = result.displayMetrics

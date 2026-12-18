@@ -20,6 +20,7 @@ object EditorPresentationFactory {
         destination: ConfigEditorDestination?,
         actions: EditorPresentation.Actions,
         editorSession: AppConfigEditorSession? = null,
+        settingsValueSyncEnabled: Boolean = true,
     ): EditorPresentation.State {
         val chip = editorSession?.chip ?: if (!draft.hasSamePersistedConfig(savedDraft)) {
             AppConfigEditorChip.UNSAVED
@@ -39,6 +40,7 @@ object EditorPresentationFactory {
             automaticFontHookDomains,
             destination,
             actions,
+            settingsValueSyncEnabled,
         )
     }
 }

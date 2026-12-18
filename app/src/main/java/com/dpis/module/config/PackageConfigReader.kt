@@ -113,6 +113,16 @@ internal class PackageConfigReader(
         storedFontApplyMode(packageName)
             ?: if (fontScalePercent(packageName) != null) FontApplyMode.SYSTEM_EMULATION else FontApplyMode.OFF
 
+    /**
+     * Settings-value sync is default-on: only an explicit disabled value turns it off, so
+     * existing packages keep the behavior they had before the switch existed.
+     */
+    fun settingsValueSync(packageName: String): Boolean = packageBoolean(
+        persistence.keyForSettingsValueSync(packageName),
+        persistence.keyForPackageSettingsValueSync(packageName),
+        true
+    )
+
     fun wechatDpi(packageName: String?): Int? {
         if (!WechatDpiConfig.appliesTo(packageName)) return null
         return WechatDpiConfig.normalize(

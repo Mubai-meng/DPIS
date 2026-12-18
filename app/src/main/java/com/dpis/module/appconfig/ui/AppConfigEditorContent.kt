@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
@@ -303,6 +305,40 @@ fun AppConfigEditorContent(
             },
             labelStyle = MaterialTheme.typography.labelSmall,
         )
+        if (state.showsSettingsValueSync()) {
+            Spacer(Modifier.height(AppConfigSheetUiTokens.InputRowLayoutGap))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = rememberEditorControlHeight())
+                    .clip(AppConfigSheetUiTokens.ActionShape)
+                    .dpisClickable(role = Role.Switch, onClick = {
+                        completeInput()
+                        state.actions.toggleSettingsValueSync()
+                    })
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.dialog_font_settings_value_sync_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(R.string.dialog_font_settings_value_sync_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = state.settingsValueSyncEnabled,
+                    onCheckedChange = {
+                        completeInput()
+                        state.actions.toggleSettingsValueSync()
+                    },
+                )
+            }
+        }
         if (state.showsWechatDpi()) {
             DisposableEffect(inputFocusBoundary) {
                 onDispose { inputFocusBoundary.removeInput("wechat") }

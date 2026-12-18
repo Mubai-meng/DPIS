@@ -298,6 +298,9 @@ class ComposeAppEditorControllerTest {
         var processAction: AppConfigProcessAction? = null
         var diagnosticDraft: EditorDraft? = null
         var saveSucceeds = true
+        var settingsValueSync = true
+        var requestedSettingsValueSync: Boolean? = null
+        var settingsValueSyncChangeSucceeds = true
         var syncCompletion: ((Boolean) -> Unit)? = null
         val syncWarnings = mutableListOf<String>()
         val delayed = mutableListOf<Runnable>()
@@ -337,6 +340,14 @@ class ComposeAppEditorControllerTest {
         }
         override fun startFeedbackDiagnostic(item: AppListItem, draft: EditorDraft) {
             diagnosticDraft = draft
+        }
+        override fun settingsValueSyncEnabled(packageName: String) = settingsValueSync
+        override fun setSettingsValueSyncEnabled(packageName: String, enabled: Boolean): Boolean {
+            requestedSettingsValueSync = enabled
+            if (settingsValueSyncChangeSucceeds) {
+                settingsValueSync = enabled
+            }
+            return settingsValueSyncChangeSucceeds
         }
         override fun postDelayed(delayMillis: Long, action: Runnable) {
             delayed += action

@@ -304,6 +304,10 @@ fun normalizeLegacyPackageConfigValue(key: String?, value: Any?): Any? {
     if (key.startsWith("target.") && key.endsWith(".dpis_enabled")) {
         return if (false == value) false else null
     }
+    if (key.startsWith("font.") && key.endsWith(".settings_value_sync")) {
+        // Default-on switch: only the disabled state is a persisted decision.
+        return if (false == value) false else null
+    }
     if (key.startsWith("wechat.") && key.endsWith(".dpi")) {
         return if (value is Int) WechatDpiConfig.normalize(value) else null
     }
@@ -473,6 +477,9 @@ fun keyForDpisEnabled(packageName: String): String = PackageConfigRegistry.keyFo
 fun keyForPackageDpisEnabled(packageName: String): String = PackageConfigRegistry.keyForPackageDpisEnabled(packageName)
 fun keyForFontHookDomains(packageName: String): String = PackageConfigRegistry.keyForFontHookDomains(packageName)
 fun keyForPackageFontHookDomains(packageName: String): String = PackageConfigRegistry.keyForPackageFontHookDomains(packageName)
+fun keyForSettingsValueSync(packageName: String): String = PackageConfigRegistry.keyForSettingsValueSync(packageName)
+fun keyForPackageSettingsValueSync(packageName: String): String =
+    PackageConfigRegistry.keyForPackageSettingsValueSync(packageName)
 fun keyForWechatDpi(packageName: String): String = PackageConfigRegistry.keyForWechatDpi(packageName)
 fun keyForPackageWechatDpi(packageName: String): String = PackageConfigRegistry.keyForPackageWechatDpi(packageName)
 }

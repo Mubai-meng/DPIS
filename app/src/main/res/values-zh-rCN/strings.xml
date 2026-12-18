@@ -8,6 +8,8 @@
     <string name="dialog_font_scale_hint">字体缩放 50-300%</string>
     <string name="dialog_font_mode_system">系统</string>
     <string name="dialog_font_mode_compat">兼容</string>
+    <string name="dialog_font_settings_value_sync_title">同步系统字体设置值</string>
+    <string name="dialog_font_settings_value_sync_hint">应用读到的系统字体大小也是这个值</string>
     <string name="dialog_wechat_dpi_hint">微信 DPI 200-1000</string>
     <string name="dialog_wechat_dpi_help_button">微信 DPI 说明</string>
     <string name="dialog_wechat_dpi_help_title">微信 DPI</string>

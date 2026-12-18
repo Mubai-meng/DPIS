@@ -55,6 +55,32 @@ class AppConfigEditorPresentationControllerTest {
     }
 
     @Test
+    fun settingsValueSyncTogglePersistsOutsideTheDraftAndRepublishesIt() {
+        val host = RecordingHost()
+        val draft = draft(true)
+
+        EditorActions.create(host, app(), draft, settingsValueSyncEnabled = true)
+            .toggleSettingsValueSync()
+
+        assertFalse(host.requestedSettingsValueSync)
+        // The switch is stored on its own, so the sheet re-renders the same unchanged draft
+        // instead of publishing an edited one.
+        assertSame(draft, host.updatedDraft)
+    }
+
+    @Test
+    fun failedSettingsValueSyncChangeLeavesThePublishedDraftAlone() {
+        val host = RecordingHost()
+        host.settingsValueSyncChangeSucceeds = false
+
+        EditorActions.create(host, app(), draft(true), settingsValueSyncEnabled = false)
+            .toggleSettingsValueSync()
+
+        assertTrue(host.requestedSettingsValueSync)
+        assertNull(host.updatedDraft)
+    }
+
+    @Test
     fun delegatesProcessDiagnosticSaveAndCloseWithCurrentSnapshot() {
         val host = RecordingHost()
         val draft = draft(true)
@@ -115,6 +141,8 @@ class AppConfigEditorPresentationControllerTest {
         var onScopeSelected: Runnable? = null
         var requestedDpisEnabled = false
         var dpisChangeSucceeds = true
+        var requestedSettingsValueSync = false
+        var settingsValueSyncChangeSucceeds = true
         var processAction: AppConfigProcessAction? = null
         var diagnosticDraft: EditorDraft? = null
         var savedDraft: EditorDraft? = null
@@ -152,6 +180,11 @@ class AppConfigEditorPresentationControllerTest {
         override fun setDpisEnabled(enabled: Boolean): Boolean {
             requestedDpisEnabled = enabled
             return dpisChangeSucceeds
+        }
+
+        override fun setSettingsValueSyncEnabled(enabled: Boolean): Boolean {
+            requestedSettingsValueSync = enabled
+            return settingsValueSyncChangeSucceeds
         }
 
         override fun executeProcessAction(action: AppConfigProcessAction) {

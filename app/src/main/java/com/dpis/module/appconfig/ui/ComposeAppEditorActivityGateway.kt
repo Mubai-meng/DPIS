@@ -100,6 +100,12 @@ class ComposeAppEditorActivityGateway(
         return true
     }
 
+    override fun settingsValueSyncEnabled(packageName: String): Boolean =
+        activity.hookConfigStore?.isSettingsValueSyncEnabled(packageName) ?: true
+
+    override fun setSettingsValueSyncEnabled(packageName: String, enabled: Boolean): Boolean =
+        activity.hookConfigStore?.setSettingsValueSyncEnabled(packageName, enabled) ?: false
+
     override fun executeProcessAction(
         item: AppListItem,
         action: AppConfigProcessAction,

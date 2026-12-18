@@ -2,6 +2,7 @@ package com.dpis.module.runtime.installation
 
 import com.dpis.module.config.DpisConfigStore
 import com.dpis.module.diagnostics.DpisLog
+import com.dpis.module.hooks.FontMode
 import com.dpis.module.hooks.HookExecutionPlan
 import com.dpis.module.hooks.HookRuntimePolicy
 import com.dpis.module.runtime.font.ActivityThreadFontHookInstaller
@@ -9,6 +10,7 @@ import com.dpis.module.runtime.font.ComposeFontRuntimeDiagnosticsInstaller
 import com.dpis.module.runtime.font.FlutterSettingsFontHookInstaller
 import com.dpis.module.runtime.font.ForceTextSizeHookInstaller
 import com.dpis.module.runtime.font.HyperOsFlutterFontHookInstaller
+import com.dpis.module.runtime.font.SystemFontValueSyncHookInstaller
 import com.dpis.module.runtime.font.WebViewFontHookInstaller
 import com.dpis.module.runtime.hooks.HookBackend
 import com.dpis.module.runtime.hooks.InstallAttemptAwareHookBackend
@@ -85,6 +87,17 @@ object HookPlanRunner {
         )
         if (plan.activityThreadFontEnabled) {
             ActivityThreadFontHookInstaller.install(xposed, packageName, store, apiCapabilities)
+        }
+        if (!plan.debugFlutterSettingsOnly && plan.fontMode != FontMode.OFF) {
+            // Orthogonal to the text-size routes: this only makes the app's own view of the
+            // system font value match the target, and the installer resolves system emulation
+            // internally (compat mode keeps the source value untouched).
+            SystemFontValueSyncHookInstaller.install(
+                xposed,
+                packageName,
+                store,
+                apiCapabilities,
+            )
         }
         if (plan.textViewHooksEnabled) {
             ForceTextSizeHookInstaller.install(

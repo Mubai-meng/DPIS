@@ -210,6 +210,22 @@ internal class PackageConfigWriter(
         }
     }
 
+    /**
+     * Settings-value sync is default-on, so enabling removes the keys instead of writing `true`.
+     * Only the disabled decision is persisted, mirroring the package enable switch.
+     */
+    fun setSettingsValueSync(packageName: String, enabled: Boolean): Boolean {
+        val keys = arrayOf(
+            persistence.keyForSettingsValueSync(packageName),
+            persistence.keyForPackageSettingsValueSync(packageName),
+        )
+        if (enabled) return removePackageValuesWhenEmpty(packageName, keys) { keys.forEach(::remove) }
+        return commitWithConfiguredPackage(packageName) {
+            putBoolean(keys[0], false)
+            putBoolean(keys[1], false)
+        }
+    }
+
     fun clearPackageConfig(packageName: String?): Boolean {
         val packages = LinkedHashSet(configuredPackages()).apply { remove(packageName) }
         return commit {

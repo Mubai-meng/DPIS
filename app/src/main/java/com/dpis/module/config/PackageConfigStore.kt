@@ -159,6 +159,11 @@ open class PackageConfigStore internal constructor(
         return packageReader.fontApplyMode(packageName)
     }
 
+    /** Per-app switch for reporting the DPIS target as the app's own system font value. */
+    fun isSettingsValueSyncEnabled(packageName: String): Boolean {
+        return packageReader.settingsValueSync(packageName)
+    }
+
     override fun isSystemServerHooksEnabled(): Boolean {
         return globalConfigStore.systemServerHooksEnabled()
     }
@@ -346,6 +351,10 @@ open class PackageConfigStore internal constructor(
 
     fun setTargetFontApplyMode(packageName: String, mode: String?): Boolean {
         return packageWriter.setFontApplyMode(packageName, mode)
+    }
+
+    fun setSettingsValueSyncEnabled(packageName: String, enabled: Boolean): Boolean {
+        return packageWriter.setSettingsValueSync(packageName, enabled)
     }
 
     fun clearTargetFontScalePercent(packageName: String): Boolean {

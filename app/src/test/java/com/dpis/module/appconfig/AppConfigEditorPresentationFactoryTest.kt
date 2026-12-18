@@ -221,6 +221,7 @@ class AppConfigEditorPresentationFactoryTest {
             override fun reset() {}
             override fun toggleScope() {}
             override fun toggleDpisEnabled() {}
+            override fun toggleSettingsValueSync() {}
             override fun startProcess() {}
             override fun restartProcess() {}
             override fun stopProcess() {}

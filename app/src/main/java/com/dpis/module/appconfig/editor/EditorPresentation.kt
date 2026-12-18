@@ -22,6 +22,7 @@ class EditorPresentation private constructor() {
         fun reset()
         fun toggleScope()
         fun toggleDpisEnabled()
+        fun toggleSettingsValueSync()
         fun startProcess()
         fun restartProcess()
         fun stopProcess()
@@ -43,6 +44,7 @@ class EditorPresentation private constructor() {
         automaticFontHookDomains: Set<String>,
         destination: ConfigEditorDestination?,
         @JvmField val actions: Actions,
+        @JvmField val settingsValueSyncEnabled: Boolean = true,
     ) {
         @JvmField val versionName: String = versionName ?: ""
         @JvmField val typefaceSelectorText: String = typefaceSelectorText ?: ""
@@ -59,6 +61,12 @@ class EditorPresentation private constructor() {
 
         fun usesAbsoluteViewport(): Boolean = ViewportTargetType.ABSOLUTE_DP == ViewportTargetType.normalize(draft.viewportMode)
         fun usesSystemFontMode(): Boolean = FontApplyMode.SYSTEM_EMULATION == FontApplyMode.normalize(draft.fontMode)
+        /**
+         * Settings-value sync only exists for system emulation: compat mode keeps the source
+         * value untouched, so showing the switch there would promise an effect it must not have.
+         */
+        fun showsSettingsValueSync(): Boolean =
+            usesSystemFontMode() && AppConfigInput.parseFontScalePercentOrNull(draft.fontInput) != null
         fun showsWechatDpi(): Boolean = WechatDpiConfig.appliesTo(item.packageName)
         val isDpisEnabled: Boolean get() = draft.dpisEnabled
         val isScopeSelected: Boolean get() = draft.scopeSelected

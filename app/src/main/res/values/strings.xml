@@ -9,6 +9,8 @@
     <string name="dialog_font_scale_hint">Font scale 50-300%</string>
     <string name="dialog_font_mode_system">System</string>
     <string name="dialog_font_mode_compat">Compat</string>
+    <string name="dialog_font_settings_value_sync_title">Sync system font value</string>
+    <string name="dialog_font_settings_value_sync_hint">The app reads this scale as its system font size</string>
     <string name="dialog_wechat_dpi_hint">WeChat DPI 200-1000</string>
     <string name="dialog_wechat_dpi_help_button">WeChat DPI help</string>
     <string name="dialog_wechat_dpi_help_title">WeChat DPI</string>

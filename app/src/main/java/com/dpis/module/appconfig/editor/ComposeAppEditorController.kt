@@ -42,6 +42,8 @@ class ComposeAppEditorController(
             onDeselected: Runnable,
         )
         fun setDpisEnabled(packageName: String, enabled: Boolean): Boolean
+        fun settingsValueSyncEnabled(packageName: String): Boolean
+        fun setSettingsValueSyncEnabled(packageName: String, enabled: Boolean): Boolean
         fun executeProcessAction(item: AppListItem, action: AppConfigProcessAction)
         fun startFeedbackDiagnostic(item: AppListItem, draft: EditorDraft)
         fun postDelayed(delayMillis: Long, action: Runnable)
@@ -66,6 +68,7 @@ class ComposeAppEditorController(
             session.editingDestination,
             createActions(item, draft),
             editorSession,
+            host.settingsValueSyncEnabled(item.packageName),
         )
     }
 
@@ -136,6 +139,8 @@ class ComposeAppEditorController(
                 host.toggleScope(item, currentlySelected, onSelected, onDeselected)
             override fun setDpisEnabled(enabled: Boolean): Boolean =
                 host.setDpisEnabled(item.packageName, enabled)
+            override fun setSettingsValueSyncEnabled(enabled: Boolean): Boolean =
+                host.setSettingsValueSyncEnabled(item.packageName, enabled)
             override fun executeProcessAction(action: AppConfigProcessAction) =
                 host.executeProcessAction(item, action)
             override fun startFeedbackDiagnostic(draft: EditorDraft) =
@@ -146,7 +151,7 @@ class ComposeAppEditorController(
             override fun close() {
                 this@ComposeAppEditorController.close()
             }
-        }, item, draft)
+        }, item, draft, host.settingsValueSyncEnabled(item.packageName))
 
     private fun openSession(editorItem: AppListItem): AppConfigEditorSession {
         val hasSaved = host.hasSavedPackageConfig(editorItem.packageName)

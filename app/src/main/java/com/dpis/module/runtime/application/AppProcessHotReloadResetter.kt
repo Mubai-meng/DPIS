@@ -10,6 +10,7 @@ import com.dpis.module.runtime.font.HyperOsFlutterFontHookInstaller
 import com.dpis.module.runtime.font.ForceTextSizeHookInstaller
 import com.dpis.module.runtime.font.PaintTextSizeFallbackHookInstaller
 import com.dpis.module.runtime.font.ResourcesFontScheduler
+import com.dpis.module.runtime.font.SystemFontValueSyncHookInstaller
 import com.dpis.module.runtime.font.TypefaceOverrideHookInstaller
 import com.dpis.module.runtime.font.WebViewFontHookInstaller
 import com.dpis.module.runtime.webapk.WebApkRuntimeOwnerBridge
@@ -57,6 +58,7 @@ object AppProcessHotReloadResetter {
         ResourcesManagerHooker.resetForHotReload()
         ResourcesImplHookInstaller.resetForHotReload()
         ResourcesReadHooker.resetForHotReload()
+        SystemFontValueSyncHookInstaller.resetForHotReload()
         TypefaceOverrideHookInstaller.resetForHotReload()
         ViewRootProbeHookInstaller.resetForHotReload()
         WebViewFontHookInstaller.resetForHotReload()

@@ -102,6 +102,46 @@ after a configuration change no longer falls back to the base value. The
 launch-only rule therefore applies to `system_server` only; the process-local
 copy is still owned by system emulation.
 
+## The Three Copies of the Font Value
+
+One physical fact (how large a glyph is drawn) is described by three separate copies
+inside a target process. They are normally synchronized by the system; a DPIS font
+route can only be correct if it knows which copy it owns.
+
+| Copy | Owner | Read by |
+| --- | --- | --- |
+| `Settings.System.font_scale` | system setting (source value) | app font settings pages, apps that branch on "system font size" |
+| `Configuration.fontScale` | framework configuration copy | `Resources.getConfiguration()`, `Resources.getSystem()`, app layout math |
+| `DisplayMetrics.scaledDensity` | derived per-process metrics | `TypedValue.applyDimension(SP)`, default `setTextSize` sizing |
+
+System emulation rewrites the framework copies only. Without a settings supplement an
+app renders at the target while still reporting the system base to itself, which shows
+up as a settings page that disagrees with the rendered size and as layout math computed
+from the wrong value.
+
+### Settings value sync (`settings_value_sync`)
+
+- A per-app switch, default on, stored per package
+  (`font.<pkg>.settings_value_sync` / `package_config.<pkg>.font.settings_value_sync`);
+  only the disabled decision is persisted, so an absent key means enabled.
+- It is emulation-only. Compat mode keeps the source value untouched: reporting the
+  target there would let an app derive its own size from the target and then be scaled
+  again by the field routes.
+- The read override answers `font_scale` reads inside the target process with the target
+  factor. The delegates are not what their names suggest: `getString` reaches
+  `getStringForUser`, but `getInt` / `getFloat` / `getLong` call `getStringForUser`
+  directly and never pass through `getString` (verified in the dumped ColorOS
+  `framework`). Writes mirror that shape: `putString` goes to `putStringForUser` while
+  `putInt` / `putFloat` / `putLong` reach `putStringForUser` without touching
+  `putString`. The hooks therefore sit on the `*ForUser` funnel, and the plain
+  `getString` / `putString` entries are hooked as a second net in case a build moves
+  the funnel.
+- Writes to the same key are swallowed and reported as successful. An app that reads the
+  target and writes it back would otherwise change the real global setting and scale
+  every application on the device.
+- The value is captured at install time, matching every other font route: a
+  configuration change needs a target process restart.
+
 ## Runtime Configuration Dispatches
 
 `system_server` still writes `FONT_SCALE` at launch only. To keep the copies consistent
@@ -128,6 +168,10 @@ The re-assert resolves the value with the same call the Resources write route us
 package that Compose suppression deliberately pins to its base keeps that decision here
 too. Two writers that resolved differently would reintroduce the split in the opposite
 direction.
+
+`Resources.getSystem().configuration` is the process-wide system Resources copy. System
+emulation overrides its `fontScale` as well, so an app that reads the system Resources
+instead of its own does not fall back to the base value.
 
 ## App-Specific Evidence
 
@@ -302,7 +346,10 @@ Resources route:
 - In system font emulation, `ResourcesRead(getConfiguration)` does not force
   the target `fontScale` on every read. The target font scale is owned by the
   system/ActivityThread/Resources write and seed routes; read-side
-  configuration writes remain a compat `resources_font` fallback.
+  configuration writes remain a compat `resources_font` fallback. The
+  process-wide `Resources.getSystem()` copy is the exception: emulation also
+  overrides its configuration, because an app may read the system Resources
+  instead of its own.
 - In system font emulation, `ResourcesRead(getDisplayMetrics)` may still fill
   `DisplayMetrics.scaledDensity` from the target font factor. It must not use a
   lower system `Configuration.fontScale` or Compose base suppression to
