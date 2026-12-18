@@ -22,7 +22,6 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       version_code: ${{ steps.meta.outputs.version_code }}
       apk_name: ${{ steps.meta.outputs.apk_name }}
-      compat_apk_name: ${{ steps.meta.outputs.compat_apk_name }}
       release_url: ${{ steps.meta.outputs.release_url }}
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -157,17 +156,6 @@ jobs:
           fi
           APK_URL="https://github.com/${REPO}/releases/download/${TAG}/${APK_NAME}"
 
-          COMPAT_APK_NAME="DPIS_${VERSION}_legacy.apk"
-          COMPAT_APK_PATH="app/build/outputs/apk/legacy/release/${COMPAT_APK_NAME}"
-          if [[ ! -f "$COMPAT_APK_PATH" ]]; then
-            COMPAT_SOURCE="app/build/outputs/apk/legacy/release/app-legacy-release.apk"
-            if [[ ! -f "$COMPAT_SOURCE" ]]; then
-              echo "Legacy APK not found: $COMPAT_APK_PATH or $COMPAT_SOURCE"
-              exit 1
-            fi
-            cp "$COMPAT_SOURCE" "$COMPAT_APK_PATH"
-          fi
-          COMPAT_APK_URL="https://github.com/${REPO}/releases/download/${TAG}/${COMPAT_APK_NAME}"
           MANIFEST_URL="https://github.com/${REPO}/releases/latest/download/update.json"
           RELEASE_URL="https://github.com/${REPO}/releases/tag/${TAG}"
 
@@ -177,9 +165,6 @@ jobs:
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
           echo "apk_url=$APK_URL" >> "$GITHUB_OUTPUT"
-          echo "compat_apk_name=$COMPAT_APK_NAME" >> "$GITHUB_OUTPUT"
-          echo "compat_apk_path=$COMPAT_APK_PATH" >> "$GITHUB_OUTPUT"
-          echo "compat_apk_url=$COMPAT_APK_URL" >> "$GITHUB_OUTPUT"
           echo "manifest_url=$MANIFEST_URL" >> "$GITHUB_OUTPUT"
           echo "release_url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
 
@@ -190,9 +175,6 @@ jobs:
           APK_PATH="${{ steps.meta.outputs.apk_path }}"
           SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
-          COMPAT_APK_PATH="${{ steps.meta.outputs.compat_apk_path }}"
-          COMPAT_SHA256="$(sha256sum "$COMPAT_APK_PATH" | awk '{print $1}')"
-          echo "compat_sha256=$COMPAT_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Summarize release APK checksums
         shell: bash
@@ -202,7 +184,6 @@ jobs:
             echo "| Package | SHA256 |"
             echo "|:--|:--|"
             echo "| ${{ steps.meta.outputs.apk_name }} | \`${{ steps.hash.outputs.sha256 }}\` |"
-            echo "| ${{ steps.meta.outputs.compat_apk_name }} | \`${{ steps.hash.outputs.compat_sha256 }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate update manifest
@@ -216,8 +197,6 @@ jobs:
             "manifestUrl": "${{ steps.meta.outputs.manifest_url }}",
             "releasePage": "${{ steps.meta.outputs.release_url }}",
             "sha256": "${{ steps.hash.outputs.sha256 }}",
-            "compatApkUrl": "${{ steps.meta.outputs.compat_apk_url }}",
-            "compatSha256": "${{ steps.hash.outputs.compat_sha256 }}",
             "publishedAt": "$(date -u +'%Y-%m-%dT%H:%M:%SZ')",
             "force": false
           }
@@ -229,7 +208,6 @@ jobs:
         run: |
           mkdir -p release-package
           cp "${{ steps.meta.outputs.apk_path }}" "release-package/${{ steps.meta.outputs.apk_name }}"
-          cp "${{ steps.meta.outputs.compat_apk_path }}" "release-package/${{ steps.meta.outputs.compat_apk_name }}"
           cp update.json release-package/update.json
 
       - name: Upload release package artifact
@@ -258,7 +236,6 @@ jobs:
         run: |
           gh release upload "${{ needs.build-and-package.outputs.tag }}" \
             "release-package/${{ needs.build-and-package.outputs.apk_name }}" \
-            "release-package/${{ needs.build-and-package.outputs.compat_apk_name }}" \
             release-package/update.json \
             --repo ${{ github.repository }} \
             --clobber
@@ -316,7 +293,6 @@ jobs:
           VERSION_CODE: ${{ needs.build-and-package.outputs.version_code }}
           RELEASE_URL: ${{ needs.build-and-package.outputs.release_url }}
           APK_NAME: ${{ needs.build-and-package.outputs.apk_name }}
-          COMPAT_APK_NAME: ${{ needs.build-and-package.outputs.compat_apk_name }}
         run: |
           if [[ -z "$TELEGRAM_BOT_TOKEN" ]]; then
             echo "TELEGRAM_BOT_TOKEN is not set"
@@ -329,18 +305,13 @@ jobs:
             exit 1
           fi
 
-          APKS=(
-            "release-package/${APK_NAME}"
-            "release-package/${COMPAT_APK_NAME}"
-          )
-          for apk in "${APKS[@]}"; do
-            if [[ ! -f "$apk" ]]; then
-              echo "APK not found: $apk"
-              exit 1
-            fi
-          done
+          APK="release-package/${APK_NAME}"
+          if [[ ! -f "$APK" ]]; then
+            echo "APK not found: $APK"
+            exit 1
+          fi
 
-          MEDIA_JSON="$(
+          CAPTION="$(
             python scripts/telegram-preview-media.py \
               --title-preset release \
               --release-tag "$TAG" \
@@ -354,9 +325,9 @@ jobs:
             [[ -z "$chat_id" ]] && continue
             args=(
               --form-string "chat_id=${chat_id}"
-              --form-string "media=${MEDIA_JSON}"
-              -F "modern_apk=@${APKS[0]}"
-              -F "legacy_apk=@${APKS[1]}"
+              --form-string "caption=${CAPTION}"
+              --form-string "parse_mode=HTML"
+              -F "document=@${APK}"
             )
             if [[ -n "$TELEGRAM_MESSAGE_THREAD_ID" ]]; then
               args+=(--form-string "message_thread_id=${TELEGRAM_MESSAGE_THREAD_ID}")
@@ -366,5 +337,5 @@ jobs:
             fi
             curl --fail --show-error --silent \
               "${args[@]}" \
-              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMediaGroup"
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
           done

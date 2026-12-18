@@ -27,14 +27,12 @@ object RestoreScopePromptPolicy {
 
     fun shouldShowCard(
         pending: Boolean,
-        modernFlavor: Boolean,
         configuredPage: Boolean,
         scopeReadable: Boolean,
         catalogSettled: Boolean,
         hasCandidates: Boolean,
     ): Boolean {
         return pending &&
-            modernFlavor &&
             configuredPage &&
             scopeReadable &&
             catalogSettled &&
@@ -43,12 +41,11 @@ object RestoreScopePromptPolicy {
 
     fun shouldConsumeIdle(
         pending: Boolean,
-        modernFlavor: Boolean,
         scopeReadable: Boolean,
         catalogSettled: Boolean,
         hasCandidates: Boolean,
     ): Boolean {
-        return pending && modernFlavor && scopeReadable && catalogSettled && !hasCandidates
+        return pending && scopeReadable && catalogSettled && !hasCandidates
     }
 
     fun shouldClearAfterRequest(requestStarted: Boolean, manualRequired: Boolean, affectedCount: Int): Boolean {

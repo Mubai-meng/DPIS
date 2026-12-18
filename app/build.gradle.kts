@@ -43,6 +43,13 @@ private fun readNativeToolchainOverride(name: String): String? {
     }
 }
 
+private val abiFilterOverride = readGradleOrEnv("DPIS_ABI_FILTERS")
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.toSet()
+    ?.takeIf { it.isNotEmpty() }
+
 private val releaseStoreFilePath = readGradleOrEnv("DPIS_RELEASE_STORE_FILE")
 private val releaseStorePassword = readGradleOrEnv("DPIS_RELEASE_STORE_PASSWORD")
 private val releaseKeyAlias = readGradleOrEnv("DPIS_RELEASE_KEY_ALIAS")
@@ -184,6 +191,13 @@ android {
 
     defaultConfig {
         applicationId = "io.github.kwensiu.dpis"
+        // DPIS_ABI_FILTERS (Gradle property or env) narrows native packaging,
+        // e.g. -PDPIS_ABI_FILTERS=arm64-v8a for the 64-bit-only release.
+        if (abiFilterOverride != null) {
+            ndk {
+                abiFilters += abiFilterOverride
+            }
+        }
         minSdk = 26
         targetSdk = 36
         versionName = if (debugBuildNumber > 0) debugVersionName else resolvedVersionName
@@ -221,15 +235,14 @@ android {
             proguardFiles("proguard-rules-modern.pro")
             buildConfigField("String", "DPIS_BUILD_VARIANT", "\"modern\"")
         }
-        create("legacy") {
-            dimension = "xposedApi"
-            proguardFiles("proguard-rules-legacy.pro")
-            buildConfigField("String", "DPIS_BUILD_VARIANT", "\"legacy\"")
-        }
     }
 
     signingConfigs {
         create("release") {
+            // AGP 9 moved the signing-scheme switches to enableVSigning and
+            // signs with v2 only by default; the official build needs v2 + v3.
+            enableV2Signing = true
+            enableV3Signing = true
             if (hasReleaseSigningConfig) {
                 storeFile = file(releaseStoreFilePath!!)
                 storePassword = releaseStorePassword
@@ -266,8 +279,8 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            // KSP emits both flavors' entry metadata as Java resources.
-            merges += listOf("META-INF/xposed/*", "assets/xposed_init")
+            // KSP emits the entry metadata as Java resources.
+            merges += listOf("META-INF/xposed/*")
             excludes += "**"
         }
     }
@@ -342,7 +355,6 @@ androidComponents {
 }
 
 val renamedReleaseApkName = "DPIS_${resolvedVersionName}.apk"
-val renamedLegacyApkName = "DPIS_${resolvedVersionName}_legacy.apk"
 
 val renameReleaseApk = tasks.register("renameReleaseApk", RenameReleaseApkTask::class) {
     sourceApks.from(
@@ -350,14 +362,6 @@ val renameReleaseApk = tasks.register("renameReleaseApk", RenameReleaseApkTask::
         layout.buildDirectory.file("outputs/apk/modern/release/app-modern-release.apk"),
     )
     targetApk.set(layout.buildDirectory.file("outputs/apk/modern/release/$renamedReleaseApkName"))
-}
-
-val renameLegacyApk = tasks.register("renameLegacyApk", RenameReleaseApkTask::class) {
-    sourceApks.from(
-        layout.buildDirectory.file("intermediates/apk/legacy/release/app-legacy-release.apk"),
-        layout.buildDirectory.file("outputs/apk/legacy/release/app-legacy-release.apk"),
-    )
-    targetApk.set(layout.buildDirectory.file("outputs/apk/legacy/release/$renamedLegacyApkName"))
 }
 
 tasks.register<Test>("testDebugUnitTest") {
@@ -370,7 +374,7 @@ tasks.register<Test>("testDebugUnitTest") {
 }
 
 tasks.register("testAllDebugUnitTests") {
-    dependsOn("testModernDebugUnitTest", "testLegacyDebugUnitTest")
+    dependsOn("testModernDebugUnitTest")
 }
 
 val jacocoModernDebugUnitTestReport = tasks.register<JacocoReport>(
@@ -420,9 +424,6 @@ tasks.configureEach {
     if (name == "assembleModernRelease" || name == "assembleRelease") {
         finalizedBy(renameReleaseApk)
     }
-    if (name == "assembleLegacyRelease" || name == "assembleRelease") {
-        finalizedBy(renameLegacyApk)
-    }
 }
 
 if (releaseTasksRequested && !hasReleaseSigningConfig) {
@@ -444,10 +445,8 @@ dependencies {
     implementation(libs.yukihook.core)
     ksp(libs.yukihook.compiler)
     "modernImplementation"(libs.yukihook.runtime.libxposed)
-    "legacyImplementation"(libs.yukihook.runtime.xposed82)
 
     compileOnly(libs.libxposed.api)
-    compileOnly(libs.legacy.xposed.api)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
     implementation(libs.androidx.appcompat)
@@ -472,7 +471,6 @@ dependencies {
     // Local JVM tests otherwise resolve Android's org.json stubs, which throw
     // for normal JSONObject mutations used by the backup codec.
     testImplementation("org.json:json:20250517")
-    testRuntimeOnly(libs.legacy.xposed.api)
     "testModernCompileOnly"(libs.libxposed.api)
     "testModernRuntimeOnly"(libs.libxposed.api)
     androidTestImplementation(platform(libs.compose.bom))

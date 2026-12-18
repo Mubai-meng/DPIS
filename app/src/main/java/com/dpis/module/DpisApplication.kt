@@ -34,8 +34,6 @@ class DpisApplication : Application(), OnServiceListener {
         fun onServiceStateChanged()
     }
 
-    var xposedSelfLoadedByLegacyConstructorHook: Boolean = false
-
     private val rootStateListener = Consumer<RootAccessProbe.Result> { result ->
         if (result.status == RootAccessProbe.Status.AVAILABLE) {
             Handler(Looper.getMainLooper()).post { onRootAccessDetected() }
@@ -185,33 +183,19 @@ class DpisApplication : Application(), OnServiceListener {
         }
 
         @JvmStatic
-        fun isXposedSelfLoaded(): Boolean {
-            val application: DpisApplication? = instance
-            return xposedSelfLoaded
-                    || (application != null && application.xposedSelfLoadedByLegacyConstructorHook)
-        }
+        fun isXposedSelfLoaded(): Boolean = xposedSelfLoaded
 
         @JvmStatic
         fun clearXposedSelfLoadedForTest() {
             xposedSelfLoaded = false
-            val application: DpisApplication? = instance
-            if (application != null) {
-                application.xposedSelfLoadedByLegacyConstructorHook = false
-            }
         }
 
         @JvmStatic
-        fun isXposedConfigReady(): Boolean {
-            val flavor = BuildConfig.FLAVOR
-            val remoteConfigAvailable =
-                flavor == XposedConfigReadiness.MODERN_FLAVOR &&
-                        ConfigStoreFactory.createRuntimeDeliveryModuleConfigStore(xposedService) != null
-            return XposedConfigReadiness.isReady(
-                flavor,
-                remoteConfigAvailable,
-                flavor == XposedConfigReadiness.LEGACY_FLAVOR && isXposedSelfLoaded(),
+        fun isXposedConfigReady(): Boolean =
+            XposedConfigReadiness.isReady(
+                BuildConfig.FLAVOR,
+                ConfigStoreFactory.createRuntimeDeliveryModuleConfigStore(xposedService) != null,
             )
-        }
 
         @JvmStatic
         fun getActiveHookConfigStore(context: Context?): DpisConfigStore? {

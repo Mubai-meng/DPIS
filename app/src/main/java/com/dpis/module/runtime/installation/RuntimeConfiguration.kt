@@ -3,7 +3,6 @@ package com.dpis.module.runtime.installation
 import android.app.Application
 import android.os.Build
 import android.os.Process
-import com.dpis.module.BuildConfig
 import com.dpis.module.config.DpisConfigStore
 import com.dpis.module.config.RuntimePropertyConfigPreferences
 import com.dpis.module.hooks.HookRuntimePolicy
@@ -75,11 +74,7 @@ class RuntimeConfiguration(
     fun hookedPolicy(store: DpisConfigStore): HookRuntimePolicy {
         // An app-process callback proves that Modern scope was selected. Do not
         // require the UI's XposedService handle to remain available for route planning.
-        val effectiveSystemHooks = if (BuildConfig.FLAVOR == "legacy") {
-            SystemScopeCoordinator.resolveSystemHookEffectiveEnabled(store)
-        } else {
-            store.isSystemServerHooksEnabled()
-        }
+        val effectiveSystemHooks = store.isSystemServerHooksEnabled()
         return HookRuntimePolicy.fromEffectiveSystemHookState(store, effectiveSystemHooks)
     }
 

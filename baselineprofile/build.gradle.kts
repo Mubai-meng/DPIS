@@ -25,9 +25,6 @@ android {
         create("modern") {
             dimension = "xposedApi"
         }
-        create("legacy") {
-            dimension = "xposedApi"
-        }
     }
 
     compileOptions {

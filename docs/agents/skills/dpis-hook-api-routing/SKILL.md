@@ -1,22 +1,21 @@
 ---
 name: dpis-hook-api-routing
-description: Project-local DPIS hook implementation and diagnosis workflow for Xposed API routing. Use when implementing, reviewing, migrating, or debugging Legacy Xposed hooks, libxposed hooks, API 101 or 102 capability gating, modern/legacy flavor hook wiring, hook entry selection, or fallback behavior between old and new framework capabilities.
+description: Project-local DPIS hook implementation and diagnosis workflow for libxposed API 102 routing. Use when implementing, reviewing, or debugging modern libxposed hooks, API 102 capability gating, modern flavor hook wiring, hook entry selection, or fallback behavior between libxposed framework capabilities.
 ---
 
 # DPIS Hook API Routing
 
 This is a project-local skill bundle. It keeps DPIS hook work aligned with the
-repository's split between pure Legacy Xposed behavior and Modern libxposed
-behavior, while making API 101 and 102 capability decisions explicit.
+repository's Modern libxposed API 102 behavior, while making capability
+decisions explicit.
 
 ## Trigger
 
 Use this skill before work involving:
 
-- hook implementation under `app/src/legacy/java/` or `app/src/modern/java/`
-- changes to shared runtime code that affects both hook stacks
-- migration from a Legacy-only pattern to a libxposed-capable pattern
-- deciding whether a new libxposed API should be used or gated off
+- hook implementation under `app/src/modern/java/` or shared hook infrastructure under `app/src/main/java/com/dpis/module/`
+- changes to shared runtime code that affects hook installation, callbacks, or capability gating
+- deciding whether a new libxposed API or capability should be used or gated off
 - diagnosing why a hook works on one framework/API level but not another
 - reviewing branch changes whose main risk is hook entry, install, callback, or
   framework API compatibility
@@ -32,17 +31,16 @@ Do not use this skill for:
 - general Java cleanup that does not alter hook behavior or API routing
 - route-policy diagnosis already covered by
   `docs/agents/skills/dpis-runtime-route-diagnose/SKILL.md` unless the task
-  also requires API-family routing or hook-stack selection
+  also requires API routing or capability selection
 
 ## Required Reads
 
 Read only what applies to the task:
 
 - Always read `AGENTS.md` and `CONTEXT.md`.
-- For Legacy work, read [references/legacy.md](references/legacy.md).
 - For Modern/libxposed work, read
   [references/libxposed.md](references/libxposed.md).
-- For cross-flavor migration or shared abstractions, read
+- For shared-code boundaries or shared abstractions, read
   [references/migration.md](references/migration.md).
 - For diagnosis or sign-off, read
   [references/verification-checklist.md](references/verification-checklist.md).
@@ -52,41 +50,40 @@ Read only what applies to the task:
 
 ## Current baseline
 
-Modern requires libxposed API 102; the former API 101 baseline is retired. Historical 101 examples
-below are comparison material, not a requirement to retain a production fallback. Legacy remains an
-independent Xposed82/Yuki runtime and never acquires API102 stable IDs or reload merely by sharing
-an install contract.
+DPIS ships a single Modern flavor requiring libxposed API 102. The former API 101
+baseline and the Legacy Xposed82 flavor are retired. Historical API 101
+references are comparison material only; do not add an API 101 or Legacy
+fallback.
 
 ## Core Rule
 
-Treat `legacy` and `modern` as different hook families with different API
+Treat libxposed hook families inside `modern` with explicit capability
 contracts.
 
-- Keep Legacy pure. Do not force libxposed concepts into Legacy code just to
-  unify style.
-- Keep Modern unified across libxposed capability levels, but only by explicit
-  capability gating.
+- Keep framework-owned hook registration and callbacks within the modern hook
+  infrastructure boundaries.
 - Do not use a newer libxposed API only because the source compiles. First
   prove that the target framework API level and capability surface permit it.
 - Every use of a newer API must have a fallback or a deliberate unsupported
   decision that is documented in code comments and the task summary.
+- Unsupported framework API versions are rejected rather than silently
+  downgraded.
 
 ## Workflow
 
-1. Classify the touched code as `legacy`, `modern`, or shared.
+1. Classify the touched code as `modern` or shared.
 2. Identify the hook kind: method, resource, app-process, `system_server`,
    entry-point registration, or framework capability detection.
-3. Pick the owning flavor workflow:
-   - Legacy: use the pure Legacy route in `references/legacy.md`.
-   - Modern: use the libxposed family route in
+3. Pick the owning route:
+   - Modern-specific: use the libxposed family route in
      `references/libxposed.md`.
-   - Shared: define the flavor boundary first, then read
+   - Shared: define the framework boundary first, then read
      `references/migration.md`.
-4. For Modern, prove the capability boundary before selecting a higher-capability
-   behavior.
-5. If a capability is absent, choose a behavior supported by the selected flavor,
-   a manual validation step, or documented non-support; do not revive API101.
-6. Implement the narrowest hook shape that preserves the flavor boundary.
+4. Prove the capability boundary before selecting a higher-capability behavior.
+5. If a capability is absent, choose a behavior supported by the API 102
+   baseline, a manual validation step, or documented non-support; do not revive
+   API 101 or a Legacy fallback.
+6. Implement the narrowest hook shape that preserves the framework boundary.
 7. Verify entry, install, callback, visible effect, and fallback behavior with
    `references/verification-checklist.md`.
 
@@ -94,20 +91,19 @@ contracts.
 
 Make decisions in this order:
 
-1. Which flavor owns this behavior?
-2. Does the implementation belong in flavor-specific code or shared code?
-3. What is the minimum API surface needed for the desired behavior?
-4. Is that API surface guaranteed on the target framework?
-5. If not, what is the fallback within the owning flavor, manual validation,
-   or explicit non-support? Legacy is not a Modern fallback.
+1. Does this behavior belong in flavor-specific `modern` code or shared code?
+2. What is the minimum API surface needed for the desired behavior?
+3. Is that API surface guaranteed on the target framework?
+4. If not, what is the fallback within libxposed API 102, manual validation, or
+   explicit non-support?
 
 Do not invert this order by starting from a preferred new API and searching for
 somewhere to force it in.
 
 ## Implementation Rules
 
-- Prefer flavor-specific code over shared branching when the behavior is truly
-  different.
+- Prefer `app/src/modern/java/` code over shared branching when the behavior is
+  truly framework-specific.
 - Prefer shared helpers only for stable concepts such as capability detection,
   planner decisions, or common config parsing.
 - If a helper mentions framework callback types, hook registration objects, or
@@ -125,21 +121,21 @@ somewhere to force it in.
 - When a framework or LSPosed UI exposes only one primary API version, do not
   assume that all runtime capability questions collapse to that label. Prove the
   capability actually used by the hook.
-- Do not copy Modern lifecycle timing assumptions into Legacy code. A behavior
-  that installs around `Application.attach(...)` in Modern may still need a
-  different Legacy-owned entry or callback boundary.
+- Shared code must stay framework-neutral; do not leak libxposed callback types
+  or lifecycle entry types into semantic-only helpers.
 
 ## Capability Proof
 
 Treat `capability proven` as a task-level gate, not a vibe.
 
-For a newer Modern/libxposed API path, require all of these before enabling it:
+For a newer libxposed API path or a capability-gated feature, require all of
+these before enabling it:
 
 1. The framework exposes the required API version or capability signal.
 2. The exact feature used by the newer path is identified in the task or code
    comments.
-3. The owning flavor preserves its supported baseline or explicitly rejects an
-   unsupported capability; Modern does not retain an API101 execution path.
+3. The modern flavor preserves its API 102 baseline or explicitly rejects an
+   unsupported capability; API 101 and Legacy fallbacks are not reintroduced.
 4. There is a concrete reason the newer path improves correctness, safety, or
    maintainability beyond style.
 5. Verification covers both the chosen higher-capability path and the fallback
@@ -156,9 +152,6 @@ higher-capability path.
 
 Use the template snippets only as starting points:
 
-- [assets/legacy-method-hook-template.java](assets/legacy-method-hook-template.java)
-- [assets/legacy-resource-hook-template.java](assets/legacy-resource-hook-template.java)
-- [assets/libxposed-101-hook-template.java](assets/libxposed-101-hook-template.java)
 - [assets/libxposed-102-gated-hook-template.java](assets/libxposed-102-gated-hook-template.java)
 - [assets/shared-capability-gate-template.java](assets/shared-capability-gate-template.java)
 
@@ -170,8 +163,8 @@ the template shape verbatim.
 When finishing hook work or review, report:
 
 - flavor and hook family touched
-- whether the change is Legacy-only, Modern-only, or shared
+- whether the change is modern-only or shared
 - which libxposed capability boundary was assumed or proven
-- fallback behavior when the new API is unavailable
+- fallback behavior when a newer API is unavailable
 - tests, runtime checks, or log evidence used
 - docs or route records updated

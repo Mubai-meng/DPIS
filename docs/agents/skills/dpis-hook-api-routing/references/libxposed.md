@@ -27,9 +27,8 @@ to read that shared snapshot.
 
 Modern should read remote preferences as its primary config source. Property
 mirrors are separate compatibility/runtime transport and should only remain
-where an owning route is proven to require them. Legacy continues using its
-classic `XSharedPreferences` boundary; do not import LibXposed types into
-Legacy.
+where an owning route is proven to require them. Keep LibXposed framework
+types out of framework-neutral shared policy and domain code.
 
 Upstream references:
 
@@ -119,7 +118,7 @@ Good patterns:
 Risky patterns:
 
 - reflection or layered wrappers used only to hide that 102 is optional
-- replacing the 101 path entirely when the value of 102 is incremental
+- reviving a retired API 101 path instead of keeping the API 102 baseline readable
 - feature detection scattered across unrelated hook classes
 - enabling a higher-capability path based only on compile-time assumptions or UI
   labels
@@ -127,7 +126,7 @@ Risky patterns:
 
 ## Review Questions
 
-- Can the 101 path still be understood on its own?
+- Is the API 102 baseline path understandable on its own?
 - Does the 102 path add a real capability, safety improvement, or correctness
   fix?
 - Is the target classloader source named and verified?

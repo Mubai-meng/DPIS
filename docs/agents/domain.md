@@ -18,8 +18,6 @@ Agents should read these files first when they need project context:
 - `docs/agents/skills/dpis-runtime-route-diagnose/SKILL.md` for the
   project-local runtime route diagnosis skill bundle, trigger conditions, probe
   order, and evidence requirements.
-- `docs/legacy-runtime-resync.md` before changing Legacy viewport/runtime
-  routes, and whenever shared route code may affect Legacy.
 - `docs/modern-runtime-resync.md` before changing Modern viewport/runtime
   routes, and whenever shared route code may affect Modern.
 - `docs/private/` for app-specific investigation notes (not committed).
@@ -41,11 +39,12 @@ When using CodeGraph, prefer current runtime source under `app/src/**`.
 Historical snapshots under `docs/archive/` can be indexed too, so same-named
 classes or methods from archive paths should not be treated as active code.
 
-The two runtime resync documents are living DPIS route documents. Every new
+`docs/modern-runtime-resync.md` is the living DPIS route document. Every new
 route exploration, route-detail adjustment, failed attempt, unused path, and
 important runtime finding should be recorded there instead of being discarded.
 Prefer marking historical entries inactive, superseded, or rejected over
-deleting them.
+deleting them. `docs/legacy-runtime-resync.md` and `docs/legacy-runtime/` are
+historical records of the retired Legacy flavor.
 
 ## Architecture Notes
 

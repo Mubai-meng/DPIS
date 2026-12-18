@@ -15,7 +15,7 @@ runtime issues may already be fixed outside the stable APK.
 
 请尽量包含这些信息 / Include these details:
 
-- DPIS 版本和 APK 类型 / DPIS version and APK variant: Modern or Legacy.
+- DPIS 版本 / DPIS version.
 - Android 版本、ROM/OEM 系统、LSPosed 或 Xposed 版本、Root 方式 / Android
   version, ROM/OEM skin, LSPosed or Xposed version, and root method.
 - 目标应用包名和版本 / Target app package name and version.
@@ -55,7 +55,7 @@ DPIS 会优先考虑可复用的 route、policy 或配置能力；包名特化�
 提交前请运行 / Before submitting:
 
 ```bash
-./gradlew :app:assembleModernDebug :app:assembleLegacyDebug
+./gradlew :app:assembleModernDebug
 ./gradlew :app:testAllDebugUnitTests
 ```
 
@@ -81,7 +81,7 @@ wait on an unrelated device. Avoid custom root tooling that causes shell
 probes such as `su` to block.
 
 Preferred: Android Studio → Run → Edit Configurations → **Generate Baseline
-Profile** for `app` (`modernRelease` / `legacyRelease`) → deploy to the
+Profile** for `app` (`modernRelease`) → deploy to the
 dedicated emulator.
 
 Gradle (PowerShell; replace the serial value with the selected device):
@@ -93,7 +93,6 @@ adb -s $deviceSerial wait-for-device
 adb -s $deviceSerial shell id
 adb -s $deviceSerial shell input keyevent KEYCODE_HOME
 ./gradlew :app:generateModernReleaseBaselineProfile "-Pandroid.testInstrumentationRunnerArguments.class=com.dpis.module.baselineprofile.DpisBaselineProfileGenerator"
-./gradlew :app:generateLegacyReleaseBaselineProfile "-Pandroid.testInstrumentationRunnerArguments.class=com.dpis.module.baselineprofile.DpisBaselineProfileGenerator"
 ```
 
 Capture progress is in logcat as well as Gradle output:
@@ -111,7 +110,6 @@ capture completed successfully.
 Commit:
 
 - `app/src/modernRelease/generated/baselineProfiles/`
-- `app/src/legacyRelease/generated/baselineProfiles/`
 
 A release APK without those files does not include this optimization.
 
@@ -122,7 +120,6 @@ A release APK without those files does not include this optimization.
 如果修改 runtime hooks、route scheduling、viewport、font scaling、`system_server`、
 `ActivityThread`、`Resources`、`Display`、WebView 或共享 route 代码，请更新相关 living route document:
 
-- `docs/legacy-runtime-resync.md`
 - `docs/modern-runtime-resync.md`
 - `docs/font-routing.md`
 

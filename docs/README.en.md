@@ -18,7 +18,7 @@ DPIS is an LSPosed/Xposed-based Android module for per-app interface scale, smal
 - App search, configured-app filtering, and a landscape / large-screen detail panel
 - Customizable home workspace layout and settings navigation
 - Global Prefill and Quick Templates for reusing common settings
-- Modern and Legacy builds for different LSPosed/Xposed environments
+- Modern build based on libxposed API 102 for LSPosed/Xposed environments
 
 ## Requirements
 
@@ -58,12 +58,9 @@ When entering a small window, resizing it, or rotating the screen, DPIS tries to
 
 | Variant | File name | Environment |
 | --- | --- | --- |
-| Modern | `DPIS_{version}.apk` | LSPosed / libxposed modern API environments |
-| Legacy | `DPIS_{version}_legacy.apk` | Classic Xposed-compatible frameworks |
+| Modern | `DPIS_{version}.apk` | LSPosed / libxposed API 102 environments |
 
-Prefer the Modern build. Use the Legacy build only when the Modern build cannot load or your framework does not support the libxposed modern API. The two variants share the same package name and cannot be installed side by side.
-
-For the Legacy build, always follow the main repository Releases page. The LSPosed / Xposed module repository usually syncs only the Modern APK.
+DPIS ships only the Modern build based on libxposed API 102. The main repository Releases page and the LSPosed / Xposed module repository publish the same APK.
 
 ## Documentation
 

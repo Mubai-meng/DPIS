@@ -41,8 +41,6 @@ Read only the documents needed for the touched route:
 - Always read `AGENTS.md`.
 - For font routes, read `docs/font-routing.md`.
 - For Modern routes, read `docs/modern-runtime-resync.md`.
-- For Legacy routes or shared code that may affect Legacy, read
-  `docs/legacy-runtime-resync.md`.
 - For log collection, read `docs/lsposed-diagnostics.md`.
 - For Java / CI API compatibility questions, read `docs/java-toolchain-policy.md`.
 

@@ -2,7 +2,6 @@ package com.dpis.module.ui
 
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
-import com.dpis.module.BuildConfig
 import com.dpis.module.MainActivity
 import com.dpis.module.appconfig.editor.EditorPresentation
 import com.dpis.module.applist.AppListPage
@@ -50,7 +49,6 @@ class MainWorkspaceSession(
                     val selectedPage = activity.startupSession.currentAppListPage
                     val snapshot = uiState.appsSnapshot()
                     val pending = hostWiring.restoreScopePromptStore.isPending()
-                    val modern = BuildConfig.FLAVOR == "modern"
                     val scopeReadable = RestoreScopePromptPolicy.restoredScopeReadable(
                         snapshot,
                         hostWiring.restoreScopePromptStore.scopePackages(),
@@ -69,7 +67,6 @@ class MainWorkspaceSession(
                         checkNotNull(hostWiring.appListActions),
                         RestoreScopePromptPolicy.shouldShowCard(
                             pending,
-                            modern,
                             selectedPage == AppListPage.CONFIGURED_APPS,
                             scopeReadable,
                             catalogSettled,
@@ -77,7 +74,6 @@ class MainWorkspaceSession(
                         ),
                         RestoreScopePromptPolicy.shouldConsumeIdle(
                             pending,
-                            modern,
                             scopeReadable,
                             catalogSettled,
                             hasCandidates,

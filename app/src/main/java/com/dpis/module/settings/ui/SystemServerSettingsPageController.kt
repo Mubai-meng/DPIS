@@ -76,9 +76,7 @@ class SystemServerSettingsPageController(
                 this@SystemServerSettingsPageController.publishPresentationState()
             }
             override fun onRestoreSucceeded(moduleScope: List<String>) {
-                if (BuildConfig.FLAVOR == "modern") {
-                    RestoreScopePromptStore(activity).replacePendingScope(moduleScope)
-                }
+                RestoreScopePromptStore(activity).replacePendingScope(moduleScope)
                 RuntimeConfigDelivery.publishLocalSnapshotAfterSave()
                 publishPresentationState()
             }

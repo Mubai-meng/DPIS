@@ -1,6 +1,5 @@
 package com.dpis.module.applist.ui
 
-import com.dpis.module.BuildConfig
 import com.dpis.module.DpisApplication
 import com.dpis.module.R
 import com.dpis.module.applist.AppListItem
@@ -155,7 +154,7 @@ class AppListBatchActionCoordinator(
 
     private fun requestScope(packages: List<String>) {
         val service = DpisApplication.xposedService
-        if (BuildConfig.FLAVOR != "modern" || service == null) {
+        if (service == null) {
             complete(R.string.app_list_batch_scope_unavailable, packages.size)
             return
         }

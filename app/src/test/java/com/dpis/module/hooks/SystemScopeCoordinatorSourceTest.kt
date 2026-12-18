@@ -1,17 +1,19 @@
 package com.dpis.module.hooks
 
 import com.dpis.module.SourceSmokeTestPaths
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SystemScopeCoordinatorSourceTest {
     @Test
-    fun legacyEffectiveStateFallsBackWhenServiceUnavailable() {
+    fun effectiveStateUsesSharedResolverWithoutFlavorFallback() {
         val source = read("src/main/java/com/dpis/module/hooks/SystemScopeCoordinator.kt")
 
         assertTrue(source.contains("fun resolveSystemHookEffectiveEnabled("))
-        assertTrue(source.contains("BuildConfig.FLAVOR == \"legacy\""))
-        assertTrue(source.contains("legacyFlavor && !serviceAvailable"))
+        assertTrue(source.contains("SystemHookEffectiveView.resolve("))
+        assertFalse(source.contains("BuildConfig.FLAVOR"))
+        assertFalse(source.contains("legacyFlavor"))
     }
 
     @Test

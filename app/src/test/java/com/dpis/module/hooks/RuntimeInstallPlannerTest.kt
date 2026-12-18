@@ -100,41 +100,6 @@ class RuntimeInstallPlannerTest {
     }
 
     @Test
-    fun legacyKeepsSystemEmulationEligibilityAfterEffectiveModeTurnsOffInSecondaryProcess() {
-        val store = viewportStore().apply {
-            setTargetFontScalePercent("com.example.app", 120)
-            setTargetFontApplyMode("com.example.app", FontApplyMode.SYSTEM_EMULATION)
-            setSystemServerHooksEnabled(false)
-        }
-        val packagePlan = packagePlan(store, "com.example.app")
-        val plan = appPlan(store, packagePlan, "com.example.app", "com.example.app.worker")
-        val executionPlan = buildPlan(plan.packagePlan, HookRuntimePolicy.fromStore(store))
-
-        assertEquals(null, plan.skipReason)
-        assertTrue(plan.secondaryViewportSuppressed)
-        assertEquals("off", executionPlan.resolvedFontMode)
-        assertTrue(plan.packagePlan.shouldInstallLegacyHooks(executionPlan))
-    }
-
-
-    @Test
-    fun retainsLegacyFieldRewriteEligibilityWhenModernSafeRouteIsRejected() {
-        val store = viewportStore().apply {
-            setTargetFontScalePercent("com.example.app", 120)
-            setTargetFontApplyMode("com.example.app", FontApplyMode.FIELD_REWRITE)
-        }
-        val packagePlan = packagePlan(store, "com.example.app")
-        val plan = appPlan(store, packagePlan, "com.example.app", "com.example.app.worker")
-        val executionPlan = buildPlan(plan.packagePlan, HookRuntimePolicy.fromStore(store))
-
-        assertTrue(plan.secondaryViewportSuppressed)
-        assertTrue(plan.packagePlanBeforeSecondarySuppression.shouldInstallLegacyHooks(
-            packagePlanBeforePlan(plan, store),
-        ))
-        assertTrue(plan.packagePlan.shouldInstallLegacyHooks(executionPlan))
-    }
-
-    @Test
     fun secondarySuppressionUsesEffectiveViewportDecisionNotStoredDesiredPolicy() {
         val store = viewportStore().apply { setSystemServerHooksEnabled(false) }
         val packagePlan = packagePlan(store, "com.example.app")
@@ -186,9 +151,6 @@ class RuntimeInstallPlannerTest {
             hookDomainOverride = packagePlan.hookDomainOverride,
             debugOverride = debugOverride,
         ))
-
-    private fun packagePlanBeforePlan(plan: RuntimeInstallPlanner.AppProcessInstallPlan, store: DpisConfigStore) =
-        buildPlan(plan.packagePlanBeforeSecondarySuppression, HookRuntimePolicy.fromStore(store))
 
     private fun viewportStore() = DpisConfigStore(FakePrefs()).apply {
         setTargetViewportSpec("com.example.app", ViewportTargetSpec.relativeScale(150000))

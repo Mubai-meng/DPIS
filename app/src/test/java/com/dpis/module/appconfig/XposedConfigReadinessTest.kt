@@ -6,11 +6,10 @@ import org.junit.Test
 
 class XposedConfigReadinessTest {
     @Test
-    fun eachFlavorRequiresItsOwnConfigurationDeliverySignal() {
-        assertTrue(XposedConfigReadiness.isReady("modern", true, false))
-        assertFalse(XposedConfigReadiness.isReady("modern", false, true))
-        assertTrue(XposedConfigReadiness.isReady("legacy", false, true))
-        assertFalse(XposedConfigReadiness.isReady("legacy", true, false))
-        assertFalse(XposedConfigReadiness.isReady("unknown", true, true))
+    fun modernRequiresRemoteConfigurationDeliverySignal() {
+        assertTrue(XposedConfigReadiness.isReady("modern", true))
+        assertFalse(XposedConfigReadiness.isReady("modern", false))
+        assertFalse(XposedConfigReadiness.isReady("legacy", true))
+        assertFalse(XposedConfigReadiness.isReady("unknown", true))
     }
 }

@@ -9,16 +9,16 @@
 
 - Main Android module: `app/` (single-module project; see `settings.gradle.kts`).
 - Production code: `app/src/main/java/com/dpis/module/`.
-- Flavor-specific code: `app/src/modern/java/` (libxposed API 102) and `app/src/legacy/java/` (legacy Xposed API).
+- Flavor-specific code: `app/src/modern/java/` (libxposed API 102).
 - Resources and UI assets: `app/src/main/res/` and `app/src/main/resources/`.
-- Flavor-specific assets: `app/src/legacy/assets/` and `app/src/modern/resources/`.
+- Flavor-specific assets: `app/src/modern/resources/`.
 - Unit tests: `app/src/test/java/com/dpis/module/`.
 - Build outputs/logs under `app/build/` are generated and must not be edited manually.
 - Documentation: `docs/` (active), `docs/agents/` (agent collaboration config), `docs/archive/` (historical reference only).
 
 ## Communication & Collaboration
 
-- Act as an equal planning and engineering partner, not a passive command executor. When spotting flawed assumptions, logic conflicts, edge-case gaps, cross-flavor/runtime risks, or incorrect judgments, call them out directly with cause, impact, and concrete alternatives or verification steps.
+- Act as an equal planning and engineering partner, not a passive command executor. When spotting flawed assumptions, logic conflicts, edge-case gaps, runtime risks, or incorrect judgments, call them out directly with cause, impact, and concrete alternatives or verification steps.
 - Separate review from edits: flag out-of-scope issues as optional follow-ups, but keep edits strictly within the requested scope unless confirmed.
 - Follow the user's language preference in conversation while preserving DPIS domain terms and standard technical names. Keep code identifiers, comments, logs, commits, and PRs aligned with repository conventions.
 - Keep comments focused on non-obvious constraints, framework limits, or lifecycle reasons; put design trade-offs and verification evidence in the reply.
@@ -44,15 +44,15 @@
 
 ### Code Review Triage & Post-Fix Retrospective
 
-- For each external review finding, record it as actionable, not applicable, or unresolved, with concise evidence from the current contract, call chain, affected flavor/version, or runtime observation. Missing evidence means unresolved, not Won't Fix.
-- For confirmed defects, verify the root cause and check sibling paths and affected flavors before closing the finding; add a behavior-level regression test when feasible.
+- For each external review finding, record it as actionable, not applicable, or unresolved, with concise evidence from the current contract, call chain, affected component/version, or runtime observation. Missing evidence means unresolved, not Won't Fix.
+- For confirmed defects, verify the root cause and check sibling paths and affected entry points before closing the finding; add a behavior-level regression test when feasible.
 - After a confirmed review finding or non-trivial bug fix, preserve reusable lessons in the most appropriate rule source in the same change. If no durable rule is warranted, briefly say why; consolidate overlapping guidance instead of duplicating it.
 
 ### Project-local Playbooks
 
 - Pre-commit / PR review: `.agents/skills/dpis-precommit-review/SKILL.md` (also defines sub-agent slicing rules for large diffs).
 - Runtime routes (LSPosed logs, flicker, relaunch, viewport, font scaling, `system_server`, ActivityThread, Resources, Display, WebView, shared route code): `docs/agents/skills/dpis-runtime-route-diagnose/SKILL.md`.
-- Hook API routing (Legacy/libxposed hooks, API 101/102 capability gating, modern/legacy flavor wiring/fallbacks): `docs/agents/skills/dpis-hook-api-routing/SKILL.md`.
+- Hook API routing (libxposed hooks, API 102 capability gating, modern entry wiring/fallbacks): `docs/agents/skills/dpis-hook-api-routing/SKILL.md`.
 - Localization (`AppLocaleManager`, Crowdin, locale resources, language selector): `docs/agents/skills/dpis-localization/SKILL.md`. Do not add translations for locales other than English and Simplified Chinese unless explicitly requested.
 - Release notes / changelog / 更新日志 / 发布说明: `.agents/skills/dpis-release-notes/SKILL.md`.
 - User wiki (`site/` — update in the same change for user-visible settings, buttons, screens, mode names, ranges, defaults, or errors; `docs/` remains developer/runtime-route space): `.agents/skills/dpis-user-wiki/SKILL.md`.
@@ -67,7 +67,7 @@
 Full pre-commit sequence is in `.agents/skills/dpis-precommit-review/SKILL.md`. Quick commands:
 
 - `./gradlew :app:testAllDebugUnitTests`
-- `./gradlew :app:assembleModernDebug :app:assembleLegacyDebug`
+- `./gradlew :app:assembleModernDebug`
 - `./gradlew :app:assembleRelease`
 
 For device/module installation, use the corresponding Gradle install task and disable Android Studio deployment optimization so LSPosed does not retain stale module paths or optimized code.
@@ -89,8 +89,8 @@ For device/module installation, use the corresponding Gradle install task and di
 
 - Framework: JUnit4 (`testImplementation(libs.junit4)`), mirroring production packages, class names ending in `Test`, behavior-focused method names, matching `.kt`/`.java` extension.
 - Prefer behavior tests for parsers, caches, and policy classes. Keep source smoke tests sparse and focused on wiring/contracts; when changing UI structure, resource ids, shared binders, navigation, or layout ownership, update affected `*SourceSmokeTest` files (`MainActivitySourceSmokeTest`, `MainActivityLayoutSmokeTest`, `AppConfigDialogBinderSourceSmokeTest`) and assert current `.kt` semantics after Java-to-Kotlin conversions.
-- JVM coverage exclusions are a **directory contract**, decided at file creation: put JVM-untestable code under `**/ui/**`, `runtime/**`, `root/**`, or flavor trees (`legacy/**`, `modern/**`). Put stores, parsers, codecs, and policy with measurable domain code and add a behavior test in the same change. Do not append files to `sonar.coverage.exclusions` or invent extra suffix globs (`*Session`, `*Confirm`, `*Handler`, `*Binder`, `*Shell`). Only Android framework types (`*Activity`, `*Service`, `*Receiver`, `Application`) may be excluded by suffix.
-- For Compose UI changes, run relevant unit/source smoke tests, build Modern Debug, and install on the active device after a successful build. For shared Java/Kotlin interop, dependency, R8, or flavor changes, validate both flavors and run the release shrink path when signing configuration is available.
+- JVM coverage exclusions are a **directory contract**, decided at file creation: put JVM-untestable code under `**/ui/**`, `runtime/**`, `root/**`, or flavor trees (`modern/**`). Put stores, parsers, codecs, and policy with measurable domain code and add a behavior test in the same change. Do not append files to `sonar.coverage.exclusions` or invent extra suffix globs (`*Session`, `*Confirm`, `*Handler`, `*Binder`, `*Shell`). Only Android framework types (`*Activity`, `*Service`, `*Receiver`, `Application`) may be excluded by suffix.
+- For Compose UI changes, run relevant unit/source smoke tests, build Modern Debug, and install on the active device after a successful build. For shared Java/Kotlin interop, dependency, R8, or flavor changes, validate the modern flavor and run the release shrink path when signing configuration is available.
 - Required suite, flavor builds, and Sonar checks are in `.agents/skills/dpis-precommit-review/SKILL.md`.
 
 ## Module-Specific Rules
@@ -117,7 +117,7 @@ For device/module installation, use the corresponding Gradle install task and di
 
 - **No `monkey`**: never use `monkey` to launch target apps (from ADB or runtime logic) because it can unexpectedly enable automatic rotation. Use an explicit launcher intent or `adb shell am start` with the target package/component.
 - **Frida probes**: may be used as read-only app-process probes when an Xposed rebuild is too slow. Do not commit Frida artifacts or encode machine-specific paths in project docs. Frida does not replace `system_server` evidence from `ActivityRecord`, WindowManager, or DisplayManager.
-- **Living route docs**: `docs/legacy-runtime-resync.md` and `docs/modern-runtime-resync.md` are living route docs. Read the relevant one before changing a viewport/runtime hook route, and read both when touching shared code under `app/src/main/java/com/dpis/module/`. Record new exploration, adjustments, abandoned attempts, and runtime findings there.
+- **Living route docs**: `docs/modern-runtime-resync.md` is the living route doc. Read it before changing a viewport/runtime hook route, including when touching shared code under `app/src/main/java/com/dpis/module/`. Record new exploration, adjustments, abandoned attempts, and runtime findings there. The former Legacy route doc (`docs/legacy-runtime-resync.md`) is historical only.
 - **Diagnosis & LSPosed logs**: follow `docs/agents/skills/dpis-runtime-route-diagnose/SKILL.md`. Framework module and verbose logs are the primary source; absence in plain `logcat` is not a reliable negative signal (see `docs/lsposed-diagnostics.md`).
 - Keep temporary high-volume probes debug-only or remove them before release cleanup.
 

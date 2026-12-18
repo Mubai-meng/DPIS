@@ -46,7 +46,7 @@ For a Viewport model or route change, report separately:
 
 - model gate and resolver/entry wiring state;
 - focused tests and source-wiring checks, when applicable;
-- full unit suite and Modern/Legacy builds when required by the change scope;
+- full unit suite and Modern builds when required by the change scope;
 - authorized device behavior for runtime claims, including the exact exercised lifecycle/interaction;
 - old owner, package, reflection entry, type, caller, and source-smoke residue where a migration renamed them.
 

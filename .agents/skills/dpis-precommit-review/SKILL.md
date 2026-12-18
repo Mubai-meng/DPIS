@@ -24,14 +24,14 @@ Review DPIS changes before commit, merge, or PR. Coordinate with `dpis-test-sema
    - Enforce `AGENTS.md`, `CONTEXT.md`, package/file ownership, Kotlin/Java boundaries, Compose state ownership, UTF-8 without BOM, and source-smoke anchors.
    - Migrate materially modified Java classes in Kotlin/Compose ownership to Kotlin in the same change unless blocked by reflection, JNI, flavor Xposed entrypoints, external JVM signatures, or excessive scope (document the reason).
    - Keep `MainActivity.java` slim (app shell and event wiring only); extract feature state machines and coordinators under `app/src/main/java/com/dpis/module/`.
-   - For hooks, trace and preserve `entry -> guard -> dependency -> install -> callback -> package resolution -> mutation -> visible effect`. For UI changes, verify the active rendering layer and flavor/device path.
-   - **Entry metadata & APKs**: Do not treat intermediate `RuntimeCoordinator`/registrar/compile-only proofs as production routing. Check both source (`xposed_init`, `java_init.list`, `module.prop`, `scope.list`) and generated/APK entries (`app/build/generated/` and final APK ZIP contents). Remove or isolate unverified Modern/Legacy YukiHook proof entry classes under `app/src/modern/java/com/dpis/module/entry/` or `app/src/legacy/java/com/dpis/module/entry/`; never duplicate generated entry names or enable empty metadata.
-   - **Handoff, noise & residue**: Keep handoff updates strictly factual and scoped. Separate temporary probes, unrelated code, and non-rule tests/comments; exclude non-logic files (`CI`, `README.md`, `docs/`, `scripts/`, `tools/`, generated/temp artifacts) from logic-only commits unless requested. Audit old symbol residue, count lines in touched roots (`runtime`, `hooks`, `diagnostics`, `legacy`, `modern`) and flag files `>= 1000` lines, and sync active docs with verified evidence.
+   - For hooks, trace and preserve `entry -> guard -> dependency -> install -> callback -> package resolution -> mutation -> visible effect`. For UI changes, verify the active rendering layer, build variant, and device path.
+   - **Entry metadata & APKs**: Do not treat intermediate `RuntimeCoordinator`/registrar/compile-only proofs as production routing. Check both source (`java_init.list`, `module.prop`, `scope.list`) and generated/APK entries (`app/build/generated/` and final APK ZIP contents). Remove or isolate unverified Modern YukiHook proof entry classes under `app/src/modern/java/com/dpis/module/entry/`; never duplicate generated entry names or enable empty metadata.
+   - **Handoff, noise & residue**: Keep handoff updates strictly factual and scoped. Separate temporary probes, unrelated code, and non-rule tests/comments; exclude non-logic files (`CI`, `README.md`, `docs/`, `scripts/`, `tools/`, generated/temp artifacts) from logic-only commits unless requested. Audit old symbol residue, count lines in touched roots (`runtime`, `hooks`, `diagnostics`, `modern`) and flag files `>= 1000` lines, and sync active docs with verified evidence.
 
 3. **Validation & Evidence Attribution**
    - Follow `dpis-test-semantics` for targeted tests, fixtures, and failure triage. Run `:app:testAllDebugUnitTests` after final edits before committing; run `:app:jacocoModernDebugUnitTestReport` for coverage/Sonar changes.
-   - Build both Debug flavors for shared runtime, flavor, dependency, R8, or hook changes; build Modern Debug and inspect the affected flow on an authorized `192.168.5.*` device (explicit launch only, never `monkey`) for Compose/UI changes.
-   - Count Modern and Legacy unit test totals from their final XML reports (`tests`, `failures`, `skipped` without double-counting) and report them separately with the report path.
+   - Build Modern Debug for shared runtime, flavor, dependency, R8, or hook changes; inspect the affected flow on an authorized `192.168.5.*` device (explicit launch only, never `monkey`) for Compose/UI changes.
+   - Count Modern unit test totals from the final XML report (`tests`, `failures`, `skipped`) and report them with the report path.
    - Report build, APK hash, install (`dumpsys package` / `pm path`), and runtime results separately; mark unrun/unavailable device checks as unverified or not applicable.
 
 4. **Git & Output Hygiene**
@@ -40,7 +40,7 @@ Review DPIS changes before commit, merge, or PR. Coordinate with `dpis-test-sema
 
 ## External Review Triage
 
-Follow the root `AGENTS.md` section **Code Review Triage & Post-Fix Retrospective** for the authoritative Won't Fix criteria, mandatory root-cause/sibling-path sweep, and rule-consolidation policy. For each external finding, record a disposition (actionable, not applicable, or unresolved) with concise evidence from the current call chain, contract, affected version/flavor, or runtime observation. Keep unresolved findings explicit; do not turn missing evidence into a Won't Fix decision.
+Follow the root `AGENTS.md` section **Code Review Triage & Post-Fix Retrospective** for the authoritative Won't Fix criteria, mandatory root-cause/sibling-path sweep, and rule-consolidation policy. For each external finding, record a disposition (actionable, not applicable, or unresolved) with concise evidence from the current call chain, contract, affected version, or runtime observation. Keep unresolved findings explicit; do not turn missing evidence into a Won't Fix decision.
 
 Operationalize the root policy during review: inspect the actual owner and cleanup path for lifecycle findings, verify compatibility behavior on the affected route before preserving a branch, and add a behavior-level regression test for confirmed defects when feasible. Avoid restating the root criteria here; update the root policy if its general requirements need to change.
 
@@ -50,4 +50,4 @@ After fixing a confirmed review finding or non-trivial bug, apply the root `AGEN
 
 ## Report Format
 
-Keep output concise and include only what applies to the current run: diff scope and blockers; commands/tests run with exit codes and Modern/Legacy XML totals; separate build/APK/install/device/runtime evidence; Sonar status (or not run); commit/push/PR state; unrun checks or tool limits; external finding dispositions with brief evidence; and whether/where a durable rule was added under the root retrospective policy (or why not). Never treat compilation, stale logs, or doc edits alone as runtime proof.
+Keep output concise and include only what applies to the current run: diff scope and blockers; commands/tests run with exit codes and Modern XML totals; separate build/APK/install/device/runtime evidence; Sonar status (or not run); commit/push/PR state; unrun checks or tool limits; external finding dispositions with brief evidence; and whether/where a durable rule was added under the root retrospective policy (or why not). Never treat compilation, stale logs, or doc edits alone as runtime proof.

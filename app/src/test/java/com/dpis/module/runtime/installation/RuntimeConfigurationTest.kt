@@ -24,7 +24,6 @@ class RuntimeConfigurationTest {
                 store.isSystemServerHooksEnabled(),
                 false,
                 false,
-                false,
             ),
         )
 

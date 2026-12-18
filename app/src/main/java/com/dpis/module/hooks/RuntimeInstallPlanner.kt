@@ -15,7 +15,6 @@ object RuntimeInstallPlanner {
         val skipReason: SkipReason? = null,
         val secondaryViewportSuppressed: Boolean = false,
         val suppressedViewportMode: String? = null,
-        val packagePlanBeforeSecondarySuppression: ModulePackagePlan = packagePlan,
     )
 
     fun appProcessPlan(
@@ -47,7 +46,6 @@ object RuntimeInstallPlanner {
             },
             secondaryViewportSuppressed = decision.secondaryViewportSuppressed,
             suppressedViewportMode = decision.suppressedViewportMode,
-            packagePlanBeforeSecondarySuppression = packagePlan,
         )
     }
 }

@@ -2,7 +2,6 @@ package com.dpis.module.runtime.hooks
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,23 +9,7 @@ import java.lang.reflect.Executable
 
 class HookCapabilitiesTest {
     @Test
-    fun legacyNeverAssignsModernIdentitiesOrReplacesCallbacks() {
-        val capabilities = HookCapabilitiesResolver.fromBackend(Backend(82))
-        val builder = Builder()
-        val handle = Handle()
-
-        assertEquals(82, capabilities.apiVersion())
-        assertFalse(capabilities.supportsStableHookIds())
-        assertFalse(capabilities.supportsHotReloadCallbacks())
-        assertSame(builder, capabilities.applyStableHookId(builder, "resource.read"))
-        assertNull(builder.assignedId)
-        assertNull(capabilities.readHookId(handle))
-        assertNull(capabilities.replaceHook(handle, HookBackend.Hooker { null }))
-        assertEquals(0, handle.replacements)
-    }
-
-    @Test
-    fun unsupportedModernHostIsRejectedRatherThanPresentedAsLegacy() {
+    fun unsupportedHookApiVersionIsRejected() {
         val failure =
             runCatching { HookCapabilitiesResolver.fromBackend(Backend(101)) }.exceptionOrNull()
 

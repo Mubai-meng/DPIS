@@ -8,7 +8,7 @@ import org.junit.Test
 
 class SystemScopeCoordinatorBehaviorTest {
     @Test
-    fun systemScopeResolverAcceptsModernAndLegacyAliases() {
+    fun systemScopeResolverAcceptsSystemAliases() {
         assertTrue(SystemFrameworkScope.containsSystemScope(setOf("system")))
         assertTrue(SystemFrameworkScope.containsSystemScope(setOf("android")))
         assertFalse(SystemFrameworkScope.containsSystemScope(setOf("com.example.app")))
@@ -22,17 +22,7 @@ class SystemScopeCoordinatorBehaviorTest {
     }
 
     @Test
-    fun legacyFallsBackToDesiredWhenServiceUnavailable() = assertTrue(
-        SystemScopeCoordinator.resolveSystemHookEffectiveEnabled(true, false, false, true),
-    )
-
-    @Test
-    fun legacyStillRequiresScopeWhenServiceAvailable() = assertFalse(
-        SystemScopeCoordinator.resolveSystemHookEffectiveEnabled(true, true, false, true),
-    )
-
-    @Test
     fun modernRequiresScopeWhenServiceAvailable() = assertFalse(
-        SystemScopeCoordinator.resolveSystemHookEffectiveEnabled(true, true, false, false),
+        SystemScopeCoordinator.resolveSystemHookEffectiveEnabled(true, true, false),
     )
 }

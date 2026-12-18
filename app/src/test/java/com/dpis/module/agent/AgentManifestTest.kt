@@ -13,7 +13,6 @@ class AgentManifestTest {
     @Test
     fun providerIsPrivateAndDeclaredOnlyInTheDebugManifestOverlay() {
         val debugManifest = SourceSmokeTestPaths.readRepositoryRoot("app/src/debug/AndroidManifest.xml")
-        val legacyManifest = SourceSmokeTestPaths.readRepositoryRoot("app/src/legacy/AndroidManifest.xml")
         val mainManifest = SourceSmokeTestPaths.readRepositoryRoot("app/src/main/AndroidManifest.xml")
         val androidNamespace = "http://schemas.android.com/apk/res/android"
         val provider = parse(debugManifest).getElementsByTagName("provider").let { nodes ->
@@ -28,7 +27,6 @@ class AgentManifestTest {
         assertEquals("", provider.getAttributeNS(androidNamespace, "permission"))
         assertFalse(mainManifest.contains(".agent.AgentProvider"))
         assertTrue(debugManifest.contains(".agent.AgentProvider"))
-        assertFalse(legacyManifest.contains(".agent.AgentProvider"))
         assertFalse(SourceSmokeTestPaths.exists("src/release/AndroidManifest.xml"))
     }
 

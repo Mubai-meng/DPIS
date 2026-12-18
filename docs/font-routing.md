@@ -168,8 +168,8 @@ the embedded face family/style label.
   not the catalog authority. Private catalog storage remains authoritative. A
   failed cleanup of that optional copy must be recorded, but must not prevent
   the user from deleting the private font and its catalog entry.
-- Both Modern and Legacy use the same descriptor/file loader and pass the TTC
-  index. After Provider failure, they try the catalog file and then the published
+- The font route uses one descriptor/file loader and passes the TTC index.
+  After Provider failure, it tries the catalog file and then the published
   candidates in order: exact-ID TTF, OTF, TTC, followed by the shared TTC for a
   face ID. An unavailable or unloadable candidate does not stop the search;
   the first successfully loaded candidate wins. All candidates retain the selected

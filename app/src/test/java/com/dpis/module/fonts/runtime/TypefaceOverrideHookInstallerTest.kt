@@ -46,21 +46,13 @@ class TypefaceOverrideHookInstallerTest {
 
     @Test
     fun installersFallbackToPublishedFontFile() {
-        val sources =
-            listOf(
-                installerSource(),
-                SourceSmokeTestPaths.read(
-                    "src/legacy/java/com/dpis/module/runtime/font/TypefaceHooks.kt",
-                ),
-            )
+        val source = installerSource()
 
-        for (source in sources) {
-            assertTrue(source.contains("PublishedFontFileResolver.candidates(typefaceId)"))
-            assertTrue(source.contains("FontFileFallbackLoader.load("))
-            assertTrue(source.contains("SystemFontRegistry.loadTypeface(typefaceId)"))
-            assertTrue(source.contains("ProviderTypefaceLoader.load(typefaceId, ttcIndex)"))
-            assertTrue(source.contains("TypefaceLoader::load"))
-        }
+        assertTrue(source.contains("PublishedFontFileResolver.candidates(typefaceId)"))
+        assertTrue(source.contains("FontFileFallbackLoader.load("))
+        assertTrue(source.contains("SystemFontRegistry.loadTypeface(typefaceId)"))
+        assertTrue(source.contains("ProviderTypefaceLoader.load(typefaceId, ttcIndex)"))
+        assertTrue(source.contains("TypefaceLoader::load"))
     }
 
     @Test
@@ -72,21 +64,14 @@ class TypefaceOverrideHookInstallerTest {
         assertTrue(source.contains("store.getTargetTypefaceId(packageName)"))
         assertTrue(source.contains("target typeface loaded"))
         assertTrue(source.contains("system typeface unavailable"))
-        val sources =
-            listOf(
-                source,
-                SourceSmokeTestPaths.read("src/legacy/java/com/dpis/module/runtime/font/TypefaceHooks.kt"),
-            )
-        for (installer in sources) {
-            val systemLoad = installer.indexOf("SystemFontRegistry.loadTypeface(typefaceId)")
-            val unavailable = installer.indexOf("if (SystemFontRegistry.isSystemFontId(typefaceId))", systemLoad)
-            val importedLoad = installer.indexOf("Face.fromLegacyId(typefaceId)", unavailable)
+        val systemLoad = source.indexOf("SystemFontRegistry.loadTypeface(typefaceId)")
+        val unavailable = source.indexOf("if (SystemFontRegistry.isSystemFontId(typefaceId))", systemLoad)
+        val importedLoad = source.indexOf("Face.fromLegacyId(typefaceId)", unavailable)
 
-            assertTrue(systemLoad >= 0)
-            assertTrue(unavailable > systemLoad)
-            assertTrue(importedLoad > unavailable)
-            assertTrue(installer.substring(unavailable, importedLoad).contains("return null"))
-        }
+        assertTrue(systemLoad >= 0)
+        assertTrue(unavailable > systemLoad)
+        assertTrue(importedLoad > unavailable)
+        assertTrue(source.substring(unavailable, importedLoad).contains("return null"))
     }
 
     @Test

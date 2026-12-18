@@ -2,7 +2,7 @@
 
 This local MCP server exposes the DPIS debug agent over stdio. It invokes the private debug-only Android provider through an explicitly selected ADB serial; it adds no app network listener or arbitrary shell access. Confirmed diagnostic start uses DPIS's existing root/session pipeline, restarts the exact target package/user, and stops that target after capture.
 
-The provider is available only in Modern Debug and Legacy Debug builds. The app must already be installed as a debuggable package so `run-as io.github.kwensiu.dpis` can invoke its non-exported provider.
+The provider is available only in Modern Debug builds. The app must already be installed as a debuggable package so `run-as io.github.kwensiu.dpis` can invoke its non-exported provider.
 
 ## Install and run
 

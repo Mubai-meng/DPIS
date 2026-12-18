@@ -37,18 +37,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: dpis-variant
-    attributes:
-      label: APK 类型 / APK variant
-      options:
-        - 标准版 / Modern
-        - 传统版 / Legacy
-        - 两者都有 / Both
-        - 不确定 / Not sure
-    validations:
-      required: true
-
   - type: input
     id: android-environment
     attributes:

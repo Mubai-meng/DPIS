@@ -22,12 +22,6 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
-        maven {
-            url = uri("https://api.xposed.info/")
-            content {
-                includeGroup("de.robv.android.xposed")
-            }
-        }
         mavenLocal {
             content {
                 includeGroup("io.github.libxposed")

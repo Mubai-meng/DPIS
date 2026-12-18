@@ -27,21 +27,6 @@ class ModuleManifestMetadataTest {
 
     @Test
     @Throws(IOException::class)
-    fun legacyFrameworkLifecycleRegistersEarlyAndReusesOneRuntime() {
-        val entry = read("src/legacy/java/com/dpis/module/entry/LegacyHookEntry.kt")
-        val lifecycleIsRegisteredFromInit =
-            entry.contains("override fun onHook() = encase {") &&
-                    entry.contains("loadZygote { runtime.onZygote() }")
-        val oneRuntimeInstanceServesRegisteredEvents =
-            Regex("Xposed82Runtime\\(\\)").findAll(entry).count() == 1 &&
-                    Regex("runtime\\.").findAll(entry).count() >= 2
-
-        assertEquals(1, Regex("@YukiHookXposed82Entry\\(").findAll(entry).count())
-        assertTrue(lifecycleIsRegisteredFromInit && oneRuntimeInstanceServesRegisteredEvents)
-    }
-
-    @Test
-    @Throws(IOException::class)
     fun launcherAndModuleSettingsRemainExposed() {
         val manifest = read("src/main/AndroidManifest.xml")
         assertTrue(manifest.contains("android:name=\".MainActivityLauncher\""))
@@ -52,7 +37,7 @@ class ModuleManifestMetadataTest {
 
     @Test
     @Throws(IOException::class)
-    fun buildAndCiUseFlavorAwareTasks() {
+    fun buildAndCiUseSingleModernFlavorTasks() {
         val build = read("build.gradle.kts")
         val ci = readRoot(".github/workflows/ci.yml")
         val release = readRoot(".github/workflows/release.yml")
@@ -62,7 +47,7 @@ class ModuleManifestMetadataTest {
         assertTrue(build.contains("getDefaultProguardFile(\"proguard-android-optimize.txt\")"))
         assertFalse(build.contains("compileLegacyApi100Entry"))
         assertTrue(ci.contains(":app:assembleModernDebug"))
-        assertTrue(ci.contains(":app:assembleLegacyDebug"))
+        assertFalse(ci.contains(":app:assembleLegacyDebug"))
         assertFalse(ci.contains(":app:assembleDebug"))
         assertTrue(release.contains("app/build/outputs/apk/modern/release/\${APK_NAME}"))
         assertFalse(release.contains("app/build/outputs/apk/release/\${APK_NAME}"))

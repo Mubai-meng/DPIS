@@ -1,7 +1,6 @@
 -adaptresourcefilenames
 -keepclassmembers class com.dpis.module.DpisApplication {
     static void markXposedSelfLoaded();
-    boolean xposedSelfLoadedByLegacyConstructorHook;
 }
 
 -keepclassmembers class com.dpis.module.runtime.appprocess.ResourcesManagerHookInstaller {

@@ -1,6 +1,5 @@
 package com.dpis.module.templates
 
-import com.dpis.module.BuildConfig
 import com.dpis.module.DpisApplication
 import com.dpis.module.R
 import com.dpis.module.settings.ScopeRequestGate
@@ -9,12 +8,10 @@ import io.github.libxposed.service.XposedService
 class BatchScopeRequestCoordinator internal constructor(
     private val host: Host?,
     private val scopeRequester: ScopeRequester?,
-    private val modernFlavor: Boolean,
 ) {
     constructor(host: Host?) : this(
         host,
         fromService(DpisApplication.xposedService),
-        BuildConfig.FLAVOR == "modern",
     )
     interface Host {
         fun showToast(messageResId: Int, vararg formatArgs: Any?)
@@ -44,7 +41,7 @@ class BatchScopeRequestCoordinator internal constructor(
             .toCollection(LinkedHashSet())
         if (packages.isEmpty()) return Result.noRequest()
         val requester = scopeRequester
-        if (!modernFlavor || requester == null) {
+        if (requester == null) {
             notifyManualScopeRequired()
             return Result.manualRequired(packages.size)
         }

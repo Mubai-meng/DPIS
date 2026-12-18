@@ -17,7 +17,7 @@ Options:
 Default behavior is a safe local dry-run:
   - calculate VERSION_NAME and VERSION_CODE like telegram-preview.yml
   - run Gradle with DPIS_VERSION_NAME / DPIS_VERSION_CODE
-  - build Modern + Legacy debug APKs
+  - build Modern debug APK
 
 Release build requires local signing env vars:
   DPIS_RELEASE_STORE_FILE
@@ -144,28 +144,20 @@ if [[ "$BUILD_RELEASE" == true ]]; then
       exit 1
     fi
   done
-  echo "Building release APKs..."
+  echo "Building release APK..."
   ./gradlew :app:assembleRelease
-  APKS=(
-    "app/build/outputs/apk/modern/release/DPIS_${PREVIEW_VERSION_NAME}.apk"
-    "app/build/outputs/apk/legacy/release/DPIS_${PREVIEW_VERSION_NAME}_legacy.apk"
-  )
+  APK="app/build/outputs/apk/modern/release/DPIS_${PREVIEW_VERSION_NAME}.apk"
 else
-  echo "Building debug APKs..."
-  ./gradlew :app:assembleModernDebug :app:assembleLegacyDebug
-  APKS=(
-    "app/build/outputs/apk/modern/debug/app-modern-debug.apk"
-    "app/build/outputs/apk/legacy/debug/app-legacy-debug.apk"
-  )
+  echo "Building debug APK..."
+  ./gradlew :app:assembleModernDebug
+  APK="app/build/outputs/apk/modern/debug/app-modern-debug.apk"
 fi
 
-for apk in "${APKS[@]}"; do
-  if [[ ! -f "$apk" ]]; then
-    echo "APK not found after build: $apk" >&2
-    exit 1
-  fi
-  ls -lh "$apk"
-done
+if [[ ! -f "$APK" ]]; then
+  echo "APK not found after build: $APK" >&2
+  exit 1
+fi
+ls -lh "$APK"
 
 if [[ "$SEND_TELEGRAM" != true ]]; then
   echo "Local test complete. Add --release --send to send release APKs to Telegram."
@@ -202,7 +194,7 @@ else
   git log --no-merges --pretty=format:'%h%x09%H%x09%s' -n 10 "$SHA" > "$CHANGELOG_COMMITS"
   COMPARE_URL="https://github.com/Kwensiu/DPIS/commits/${SHA}"
 fi
-MEDIA_JSON="$(
+CAPTION="$(
   python scripts/telegram-preview-media.py \
     --title-preset local \
     --short-sha "$SHORT_SHA" \
@@ -221,9 +213,9 @@ for chat_id in "${CHAT_IDS[@]}"; do
   [[ -z "$chat_id" ]] && continue
   args=(
     --form-string "chat_id=${chat_id}"
-    --form-string "media=${MEDIA_JSON}"
-    -F "modern_apk=@${APKS[0]}"
-    -F "legacy_apk=@${APKS[1]}"
+    --form-string "caption=${CAPTION}"
+    --form-string "parse_mode=HTML"
+    -F "document=@${APK}"
   )
   if [[ -n "${TELEGRAM_MESSAGE_THREAD_ID:-}" ]]; then
     args+=(--form-string "message_thread_id=${TELEGRAM_MESSAGE_THREAD_ID}")
@@ -233,7 +225,7 @@ for chat_id in "${CHAT_IDS[@]}"; do
   fi
   curl --fail --show-error --silent \
     "${args[@]}" \
-    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMediaGroup"
+    "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
 done
 
 echo "Telegram send complete."

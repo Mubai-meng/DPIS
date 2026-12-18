@@ -200,16 +200,16 @@ unless it is explicitly testing legacy compatibility.
 
 ## Runtime Routes
 
-- `docs/modern-runtime-resync.md` and `docs/legacy-runtime-resync.md`
-  are the DPIS living route documents for viewport/runtime hook routes.
+- `docs/modern-runtime-resync.md` is the DPIS living route document for
+  viewport/runtime hook routes.
 - `docs/private/` contains app-specific investigation notes (not committed).
 
-Before changing viewport/runtime hook routes, read the relevant document.
-For shared code under `app/src/main/java/com/dpis/module/`, read both. Any new
+Before changing viewport/runtime hook routes, read that document, including
+when touching shared code under `app/src/main/java/com/dpis/module/`. Any new
 route exploration, route detail adjustment, failed attempt, or runtime finding
-must be recorded in the appropriate document. Do not delete historical
-experiments unless they are duplicated or misleading; mark them as inactive,
-superseded, or rejected with evidence.
+must be recorded there. Do not delete historical experiments unless they are
+duplicated or misleading; mark them as inactive, superseded, or rejected with
+evidence.
 
 System route:
 
@@ -233,7 +233,7 @@ or ineffective before treating the compat path as a regression.
 ## Runtime Properties
 
 Runtime properties mirror per-app configuration for cross-process readers and
-Legacy runtime fallback.
+native-process consumers.
 
 Viewport properties carry target type, active target value, compat config value,
 and apply mode. Relative scale may legitimately have `vp=0` or `vpcfg=0`; check
@@ -315,7 +315,7 @@ decision, and actual mutation. Missing cross-process snapshots are transport
 incompleteness until proven otherwise, not evidence that the route did not run.
 
 App-process `selected/pre-install` evidence is the flavor-resolved viewport install intent:
-the already-selected Modern or Legacy resource, read-policy, display, and compat routes. It
+the already-selected Modern resource, read-policy, display, and compat routes. It
 records selection, not successful hook registration. A `registration/receipt` records an actual
 native registration call outcome; callback/effect evidence records runtime execution and mutation.
 Keep observer-only `viewportProbe` and `resourcesProbe` hooks outside viewport effect routes, and
@@ -416,8 +416,8 @@ in the known active LSPosed scope. This is injection status, not saved package
 configuration. The home configured-apps card and Configured Apps list include
 the union of user-configured packages and scope-injected packages. Scope-only
 entries must be presented as injected without saved values and must not create
-stored package config. Unknown scope state, such as Legacy builds without a
-scope service, must not be inferred as injected.
+stored package config. Unknown scope state, such as an unavailable scope
+service, must not be inferred as injected.
 
 Draft-only state is transient app-config-sheet state. It is not a
 user-configured package unless the user saves it as package-level state.

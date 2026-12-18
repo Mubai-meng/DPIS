@@ -1,6 +1,5 @@
 package com.dpis.module.hooks
 
-import com.dpis.module.BuildConfig
 import com.dpis.module.DpisApplication
 import com.dpis.module.config.DpisConfigStore
 import com.dpis.module.diagnostics.DpisLog
@@ -117,29 +116,10 @@ class SystemScopeCoordinator(
             desiredEnabled: Boolean,
             serviceAvailable: Boolean,
             scopeSelected: Boolean,
-        ): Boolean = resolveSystemHookEffectiveEnabled(
+        ): Boolean = SystemHookEffectiveView.resolve(
             desiredEnabled,
             serviceAvailable,
             scopeSelected,
-            BuildConfig.FLAVOR == "legacy",
-        )
-
-        @JvmStatic
-        fun resolveSystemHookEffectiveEnabled(
-            desiredEnabled: Boolean,
-            serviceAvailable: Boolean,
-            scopeSelected: Boolean,
-            legacyFlavor: Boolean,
-        ): Boolean {
-            if (legacyFlavor && !serviceAvailable) {
-                // Legacy keeps a stored-toggle fallback while libxposed is unavailable.
-                return desiredEnabled
-            }
-            return SystemHookEffectiveView.resolve(
-                desiredEnabled,
-                serviceAvailable,
-                scopeSelected,
-            ).effectiveEnabled
-        }
+        ).effectiveEnabled
     }
 }

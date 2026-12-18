@@ -5,7 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import com.dpis.module.BuildConfig
 import com.dpis.module.DpisApplication
 import com.dpis.module.R
 import com.dpis.module.backup.ConfigBackupRestorePolicy
@@ -222,11 +221,7 @@ class ConfigBackupHost(
             RuntimePropertyRecoveryCoordinator.clearRemovedTargets(activity, store, owner, packages)
         },
         moduleScopeSupplier = {
-            if (BuildConfig.FLAVOR != "modern") {
-                emptyList()
-            } else {
-                ModuleScopeSnapshotPolicy.normalize(readInstalledApplicationScope())
-            }
+            ModuleScopeSnapshotPolicy.normalize(readInstalledApplicationScope())
         },
     )
 

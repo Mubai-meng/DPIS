@@ -66,7 +66,6 @@ class RestoreScopePromptPolicyTest {
         assertTrue(
             RestoreScopePromptPolicy.shouldShowCard(
                 pending = true,
-                modernFlavor = true,
                 configuredPage = true,
                 scopeReadable = true,
                 catalogSettled = true,
@@ -76,7 +75,6 @@ class RestoreScopePromptPolicyTest {
         assertFalse(
             RestoreScopePromptPolicy.shouldShowCard(
                 pending = true,
-                modernFlavor = true,
                 configuredPage = false,
                 scopeReadable = true,
                 catalogSettled = true,
@@ -86,17 +84,6 @@ class RestoreScopePromptPolicyTest {
         assertFalse(
             RestoreScopePromptPolicy.shouldShowCard(
                 pending = true,
-                modernFlavor = false,
-                configuredPage = true,
-                scopeReadable = true,
-                catalogSettled = true,
-                hasCandidates = true,
-            ),
-        )
-        assertFalse(
-            RestoreScopePromptPolicy.shouldShowCard(
-                pending = true,
-                modernFlavor = true,
                 configuredPage = true,
                 scopeReadable = false,
                 catalogSettled = true,
@@ -106,7 +93,6 @@ class RestoreScopePromptPolicyTest {
         assertFalse(
             RestoreScopePromptPolicy.shouldShowCard(
                 pending = true,
-                modernFlavor = true,
                 configuredPage = true,
                 scopeReadable = true,
                 catalogSettled = false,
@@ -120,7 +106,6 @@ class RestoreScopePromptPolicyTest {
         assertTrue(
             RestoreScopePromptPolicy.shouldConsumeIdle(
                 pending = true,
-                modernFlavor = true,
                 scopeReadable = true,
                 catalogSettled = true,
                 hasCandidates = false,
@@ -129,7 +114,6 @@ class RestoreScopePromptPolicyTest {
         assertFalse(
             RestoreScopePromptPolicy.shouldConsumeIdle(
                 pending = true,
-                modernFlavor = true,
                 scopeReadable = false,
                 catalogSettled = true,
                 hasCandidates = false,
@@ -138,7 +122,6 @@ class RestoreScopePromptPolicyTest {
         assertFalse(
             RestoreScopePromptPolicy.shouldConsumeIdle(
                 pending = true,
-                modernFlavor = true,
                 scopeReadable = true,
                 catalogSettled = false,
                 hasCandidates = false,

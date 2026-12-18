@@ -1,8 +1,8 @@
 # LSPosed Diagnostics
 
 This document describes how to pull and filter LSPosed module logs. It applies
-to both `modern` and `legacy` flavors — both are LSPosed modules and write
-to the same log directory.
+to the `modern` flavor, which is an LSPosed module and writes to the standard
+module log directory.
 
 ## Log Sources
 

@@ -2,7 +2,6 @@ package com.dpis.module.runtime
 
 import android.content.Context
 import android.os.Process
-import com.dpis.module.BuildConfig
 import com.dpis.module.config.DpisConfigStore
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.runtime.systemserver.PackageUidResolver
@@ -20,9 +19,6 @@ object ConfigStoreFactory {
             legacySharedPrefsFile(context),
             ownerUserId,
         )
-        if (BuildConfig.FLAVOR == "legacy") {
-            store.importSharedPreferencesXml(legacySharedPrefsFile(context))
-        }
         return store
     }
 

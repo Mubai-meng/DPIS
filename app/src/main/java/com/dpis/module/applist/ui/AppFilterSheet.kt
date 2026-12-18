@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.dpis.module.BuildConfig
 import com.dpis.module.R
 import com.dpis.module.applist.AppListFilterState
 import com.dpis.module.ui.design.FilterSheetResetButton
@@ -84,21 +83,19 @@ internal fun AppFilterSheet(
                     selected = filterState.allConfigurationSelected(),
                     onClick = { onFilterChanged(filterState.clearConfigurationFilters()) },
                     label = { Text(stringResource(R.string.app_filter_all)) })
-                if (BuildConfig.FLAVOR != "legacy") {
-                    FeedbackFilterChip(
-                        selected = filterState.injectedOnly(),
-                        onClick = {
-                            toggleConfiguration(
-                                filterState,
-                                AppListFilterState.ConfigurationFilter.INJECTED,
-                                onFilterChanged
-                            )
-                        },
-                        label = { Text(stringResource(R.string.app_filter_scoped)) },
-                        leadingIcon = if (filterState.injectedOnly()) {
-                            { SelectedChipIcon() }
-                        } else null)
-                }
+                FeedbackFilterChip(
+                    selected = filterState.injectedOnly(),
+                    onClick = {
+                        toggleConfiguration(
+                            filterState,
+                            AppListFilterState.ConfigurationFilter.INJECTED,
+                            onFilterChanged
+                        )
+                    },
+                    label = { Text(stringResource(R.string.app_filter_scoped)) },
+                    leadingIcon = if (filterState.injectedOnly()) {
+                        { SelectedChipIcon() }
+                    } else null)
                 FeedbackFilterChip(
                     selected = filterState.disabledOnly(),
                     onClick = {

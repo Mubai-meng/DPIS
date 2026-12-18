@@ -18,7 +18,7 @@ import org.junit.runner.RunWith
  * accessibility view of the Compose UI.
  *
  * Run from Android Studio: Run > Edit Configurations > Generate Baseline Profile
- * for app (modernRelease / legacyRelease), targeting a dedicated API 33+ AOSP or
+ * for app (modernRelease), targeting a dedicated API 33+ AOSP or
  * Google APIs emulator. Gradle:
  * `./gradlew :app:generateModernReleaseBaselineProfile`
  *

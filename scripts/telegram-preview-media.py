@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import html
-import json
 import re
 import sys
 
@@ -169,7 +168,7 @@ def build_caption(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Build Telegram media JSON for grouped DPIS APKs."
+        description="Build the Telegram HTML caption for the DPIS APK."
     )
     parser.add_argument("--title")
     parser.add_argument("--title-preset", choices=sorted(TITLE_PRESETS), default="preview")
@@ -184,23 +183,9 @@ def main():
     parser.add_argument("--version-name", required=True)
     parser.add_argument("--version-code", required=True)
     parser.add_argument("--branch-name", default="")
-    parser.add_argument("--modern-attach", default="modern_apk")
-    parser.add_argument("--legacy-attach", default="legacy_apk")
     args = parser.parse_args()
 
-    media = [
-        {
-            "type": "document",
-            "media": f"attach://{args.modern_attach}",
-        },
-        {
-            "type": "document",
-            "media": f"attach://{args.legacy_attach}",
-            "caption": build_caption(args),
-            "parse_mode": "HTML",
-        },
-    ]
-    print(json.dumps(media, ensure_ascii=True))
+    print(build_caption(args))
 
 
 if __name__ == "__main__":

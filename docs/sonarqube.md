@@ -61,9 +61,8 @@ plugin because `org.sonarqube` 6.3.1 still looks up AGP's removed
 instead of Android variant metadata.
 
 The report analyzes Kotlin and Java sources. Native C++ sources and generated
-resources are excluded for this first integration. Modern Debug is the primary
-coverage input; Legacy unit tests still run as a separate Gradle prerequisite
-in CI.
+resources are excluded for this first integration. Modern Debug is the
+coverage input.
 
 ## Inspect results
 

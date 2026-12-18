@@ -236,28 +236,6 @@ class WebViewFontHookInstallerTest {
         assertTrue(firstMethod !in newBackend.registeredMethods)
     }
 
-    @Test
-    fun legacyBackendHooksWithoutModernStableIds() {
-        val registry = AndroidWebSettingsSetterHookRegistry()
-        val backend = FakeHookBackend(apiVersion = LEGACY_HOOK_API_VERSION)
-        val capabilities = HookCapabilitiesResolver.fromBackend(backend)
-        val method =
-            registerSetter(
-                registry,
-                backend,
-                FirstSettings::class.java,
-                TARGET_ZOOM,
-                capabilities,
-            )
-
-        assertFalse(capabilities.supportsStableHookIds())
-        assertFalse(capabilities.supportsHotReloadCallbacks())
-        assertTrue(backend.registeredStableIds.isEmpty())
-        val settings = FirstSettings()
-        backend.invoke(method, settings, EXTERNAL_ZOOM)
-        assertEquals(TARGET_ZOOM, settings.textZoom)
-    }
-
     private interface ZoomSettings {
         val textZoom: Int
 
@@ -481,7 +459,6 @@ class WebViewFontHookInstallerTest {
         const val START_LATCH_COUNT = 1
         const val FAILED_REGISTRATION_COUNT = 1
         const val NO_REGISTRATIONS = 0
-        const val LEGACY_HOOK_API_VERSION = 82
         const val MODERN_HOOK_API_VERSION = 102
         const val FIRST_REGISTRATION_COUNT = 1
         const val TWO_REGISTRATION_COUNT = 2

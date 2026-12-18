@@ -32,12 +32,6 @@ class ModulePackagePlan private constructor(
                 typefaceActive
             )
 
-    fun shouldInstallLegacyHooks(executionPlan: HookExecutionPlan): Boolean =
-        targetDpisEnabled && (
-            executionPlan.viewportEnabled ||
-                typefaceActive ||
-                fontScaleActive
-            )
     fun withoutViewportRoute(): ModulePackagePlan = create(
         packageName,
         ViewportTargetSpec.off(),

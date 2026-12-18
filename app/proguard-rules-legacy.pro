@@ -1,1 +1,0 @@
--keep class com.dpis.module.LegacyModuleHook { *; }

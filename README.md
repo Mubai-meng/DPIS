@@ -19,7 +19,7 @@ DPIS 是一个基于 LSPosed/Xposed 的 Android 模块，用来按应用单独�
 - 支持应用搜索、已配置应用筛选和横屏 / 大屏详情面板
 - 可自定义主界面工作区布局和设置页导航
 - 支持全局预填和快捷模板，方便重复套用常用配置
-- 提供 Modern 和 Legacy 两类 APK，覆盖不同 LSPosed/Xposed 环境
+- 基于 libxposed API 102 构建，适配 LSPosed/Xposed 环境
 
 ## 使用要求
 
@@ -59,12 +59,9 @@ DPIS 是一个基于 LSPosed/Xposed 的 Android 模块，用来按应用单独�
 
 | 版本 | 文件名 | 适用环境 |
 | --- | --- | --- |
-| Modern / 现代版 | `DPIS_{version}.apk` | LSPosed / libxposed modern API 环境 |
-| Legacy / 传统版 | `DPIS_{version}_legacy.apk` | 传统 Xposed 兼容框架 |
+| Modern / 现代版 | `DPIS_{version}.apk` | LSPosed / libxposed API 102 环境 |
 
-优先使用 Modern 版。只有在 Modern 版无法加载，或你的框架不支持 libxposed modern API 时，再使用 Legacy 版。两个版本包名相同，不能同时安装，交叉安装会互相覆盖。
-
-Legacy 版请始终以主仓库 Releases 为准。LSPosed / Xposed 模块仓库通常只同步 Modern APK。
+DPIS 仅提供基于 libxposed API 102 的 Modern 版。主仓库 Releases 与 LSPosed / Xposed 模块仓库发布的是同一个 APK。
 
 ## 文档导航
 

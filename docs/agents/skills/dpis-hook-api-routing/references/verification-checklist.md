@@ -4,8 +4,8 @@ Use this checklist after implementation or during diagnosis.
 
 ## Always Prove
 
-1. Correct flavor chosen: `legacy`, `modern`, or shared.
-2. Correct hook family chosen for that flavor.
+1. Correct owner chosen: `modern` or shared.
+2. Correct hook family chosen for that owner.
 3. Entry point reached.
 4. Hook installed.
 5. Callback or equivalent runtime action fired.
@@ -30,7 +30,7 @@ Also prove:
 Also prove:
 
 1. Why the shared code is actually framework-independent.
-2. Which flavor-owned code paths still exist after the change.
+2. Which modern-owned code paths remain the framework boundary after the change.
 3. That the refactor did not silently move framework logic into common code.
 
 ## Evidence Sources
@@ -48,7 +48,7 @@ Prefer the smallest credible set:
 
 Do not call the task finished until you can explain:
 
-- why this flavor owns the behavior
+- why this owner (modern flavor or shared runtime) owns the behavior
 - why this API level was sufficient
 - why the fallback is correct when the higher capability is unavailable
 - why any shared helper remains framework-independent

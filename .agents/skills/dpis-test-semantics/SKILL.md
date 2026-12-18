@@ -1,7 +1,7 @@
 ---
 name: dpis-test-semantics
-description: Reviews, writes, and diagnoses DPIS tests so they pin callable product rules, isolate asynchronous state, locate post-migration real paths, classify focused and full-suite failures, and report Modern/Legacy focused, build, and device results separately when adding, reviewing, cleaning, or validating DPIS tests.
-whenToUse: Use when adding, reviewing, cleaning, or validating DPIS unit tests or fixtures; when a DPIS focused or full-suite test fails after a migration or shared-state change; when a Modern/Legacy route or policy change needs focused, full-suite, build and device validation; or when deciding whether a source-smoke assertion is a real product rule.
+description: Reviews, writes, and diagnoses DPIS tests so they pin callable product rules, isolate asynchronous state, locate post-migration real paths, classify focused and full-suite failures, and report Modern focused, build, and device results separately when adding, reviewing, cleaning, or validating DPIS tests.
+whenToUse: Use when adding, reviewing, cleaning, or validating DPIS unit tests or fixtures; when a DPIS focused or full-suite test fails after a migration or shared-state change; when a Modern route or policy change needs focused, full-suite, build and device validation; or when deciding whether a source-smoke assertion is a real product rule.
 ---
 
 # DPIS test semantics
@@ -76,10 +76,10 @@ A comment does not change that.
 
 8. Select validation by change risk.
    - For a test-only or isolated JVM behavior change, run the affected class/method and confirm from JUnit XML that the intended test executed.
-   - For a shared runtime policy, cross-flavor route, or Modern/Legacy contract change, run affected tests in both flavors first:
+   - For a shared runtime policy, route, or Modern contract change, run the affected tests first:
 
    ```text
-   ./gradlew.bat :app:testModernDebugUnitTest :app:testLegacyDebugUnitTest --tests <affected.test.class.or.method> --no-daemon
+   ./gradlew.bat :app:testModernDebugUnitTest --tests <affected.test.class.or.method> --no-daemon
    ```
 
    - Run `:app:testAllDebugUnitTests` when preparing an actual commit (required by `AGENTS.md`), when a shared change's risk requires broad regression coverage, or when the user asks for complete validation. A focused result alone must never be described as a full-suite result.
@@ -91,11 +91,11 @@ A comment does not change that.
 
 11. For a production gate regression, make the smallest behavior fix. Preserve explicit `SYSTEM` and `COMPAT` contracts while changing only the intended route/fallback. If a source-smoke failure's production source is unchanged from baseline, report it as baseline/independent unless evidence ties it to this change.
 
-12. For a policy/predicate change, alter only the target case. Add focused assertions for unchanged `OFF`/`null`/`unknown`/other cases and run both flavors when the policy is shared or flavor-routed.
+12. For a policy/predicate change, alter only the target case. Add focused assertions for unchanged `OFF`/`null`/`unknown`/other cases and run the affected focused tests when the policy spans shared or flavor-owned routes.
 
 13. If an edit anchor or command fails, stop and re-read current text/state before retrying. Do not continue blind replacements or widen the change to compensate.
 
-14. After a supported fix, rerun the exact failed tests. If the change crosses Modern/Legacy, run both flavors; if full-suite validation is required by commit scope or user request, rerun it after the final fix. Read fresh XML for remaining failures. Never use stale results.
+14. After a supported fix, rerun the exact failed tests. If the change touches shared runtime or flavor-owned routes, rerun the affected focused tests; if full-suite validation is required by commit scope or user request, rerun it after the final fix. Read fresh XML for remaining failures. Never use stale results.
 
 15. Use device validation only when the changed claim depends on Android runtime/UI behavior, or a requested fixed-workload comparison requires it. After a failed measured candidate, restore the known-good implementation and verify the final workspace/build/device as required. Device blockage is a separate unverified result; it does not invalidate unrelated JVM evidence.
 
@@ -104,8 +104,8 @@ A comment does not change that.
    | Change | Required evidence |
    | --- | --- |
    | Isolated JVM test/policy | affected test executes; inspect XML when execution/filter is ambiguous |
-   | Shared route or flavor contract | focused Modern and Legacy tests; full suite for commit or requested complete validation |
-   | Shared Java/Kotlin, dependency, R8, or flavor wiring | affected tests plus both flavor builds; release shrink path when signing is available and required by `AGENTS.md` |
+   | Shared route or flavor contract | focused Modern tests; full suite for commit or requested complete validation |
+   | Shared Java/Kotlin, dependency, R8, or flavor wiring | affected tests plus the Modern Debug build; release shrink path when signing is available and required by `AGENTS.md` |
    | Compose/UI behavior | relevant tests, Modern Debug build, and install/visual check on active device when available |
    | Runtime/device/performance claim | matching authorized-device evidence; unit tests do not substitute |
 
@@ -137,7 +137,7 @@ A comment does not change that.
   spelling exists when no user-visible or contract-level behavior depends on it.
 - Do not leave old tests and helpers behind after a semantic replacement. Redundant tests increase
   maintenance cost and can preserve the implementation coupling that caused the failure.
-- Do not treat a Modern/Legacy focused pass as a full validation result. Read XML reports for the
+- Do not treat a focused pass as a full validation result. Read XML reports for the
   complete suite, separate changed-file regressions from unchanged-file baseline failures, and
   report the final complete-suite exit code.
 - Do not repair a guessed or stale test path. Use the exact class and method from the XML report,
@@ -159,7 +159,7 @@ Confirm the rules applicable to this test/change, and report skipped risk tiers 
 - Asynchronous fixtures stop producers, clear sinks, await in-flight writers, then drain queues; preserve the pre-capture non-delivery assertion and include leaked events in its failure output.
 - Post-migration paths/packages are resolved from current source, not guessed.
 - Focused tests are confirmed from reports; compilation failure, assertion failure, and pass are distinct.
-- Cross-flavor tests/builds, full-suite XML attribution, device verification, and final APK/device matching are checked only when required by the risk matrix or commit/user request.
+- Modern focused tests/builds, full-suite XML attribution, device verification, and final APK/device matching are checked only when required by the risk matrix or commit/user request.
 - Route fixes preserve unaffected modes such as `SYSTEM`, `COMPAT`, `OFF`, `null`, and `unknown` as applicable.
 - Report focused, full-suite, build, and device status separately; never describe a blocked/unrun tier as passed.
 - Remove obsolete assertions/helpers only after replacement coverage passes.

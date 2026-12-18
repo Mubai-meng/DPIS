@@ -84,14 +84,6 @@ class HyperOsFlutterFontHookConfigTest {
     }
 
     @Test
-    fun legacyFactoryWiresTargetUserIntoPropertyTransport() {
-        // Loading XSharedPreferences needs the Legacy Xposed runtime; keep one wiring anchor.
-        val factory =
-            readSource("src/legacy/java/com/dpis/module/runtime/legacy/XSharedPreferencesConfigStoreFactory.kt")
-        Assert.assertTrue(factory.contains("RuntimePropertyConfigPreferences(packageName, route, ownerUserId)"))
-    }
-
-    @Test
     fun viewportBridgePropertyNameUsesStablePackageHash() {
         Assert.assertEquals(
             "debug.dpis.vp.0.a55b5fe1",

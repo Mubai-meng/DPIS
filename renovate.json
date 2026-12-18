@@ -33,7 +33,6 @@
       "matchPackageNames": [
         "io.github.libxposed:api",
         "io.github.libxposed:service",
-        "de.robv.android.xposed:api",
         "org.luckypray:dexkit"
       ],
       "groupName": "runtime hook dependencies",

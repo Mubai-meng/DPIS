@@ -14,7 +14,7 @@ import org.junit.Test
 
 class PackagePlanTest {
     @Test
-    fun explicitDefaultFontSizeInstallsInBothFlavorsOnlyWithAnEnabledMode() {
+    fun explicitDefaultFontSizeInstallsOnlyWithAnEnabledMode() {
         val packageName = "com.example.app"
         val prefs = FakePrefs()
         val store =
@@ -23,19 +23,18 @@ class PackagePlanTest {
                 setSystemServerHooksEnabled(true)
             }
         val policy = HookRuntimePolicy.fromStore(store)
-        val legacyImplicitMode = ModulePackagePlan.resolve(ConfigSnapshotLoader.fromStore(store), packageName)
-        assertEquals(FontApplyMode.SYSTEM_EMULATION, buildPlan(legacyImplicitMode, policy).resolvedFontMode)
+        val implicitMode = ModulePackagePlan.resolve(ConfigSnapshotLoader.fromStore(store), packageName)
+        assertEquals(FontApplyMode.SYSTEM_EMULATION, buildPlan(implicitMode, policy).resolvedFontMode)
 
         for (mode in listOf(FontApplyMode.FIELD_REWRITE, FontApplyMode.SYSTEM_EMULATION, FontApplyMode.OFF)) {
-            // The mode setter removes OFF, which otherwise implies the legacy font mode.
+            // The mode setter removes OFF, which otherwise leaves the implicit default font mode.
             prefs.edit().putString("package_config.$packageName.font.mode", mode).commit()
             val packagePlan = ModulePackagePlan.resolve(ConfigSnapshotLoader.fromStore(store), packageName)
             val executionPlan = buildPlan(packagePlan, HookRuntimePolicy.fromStore(store))
             val enabled = mode != FontApplyMode.OFF
 
             assertEquals(mode, executionPlan.resolvedFontMode)
-            assertEquals("Modern $mode", enabled, packagePlan.shouldInstallHooks(executionPlan))
-            assertEquals("Legacy $mode", enabled, packagePlan.shouldInstallLegacyHooks(executionPlan))
+            assertEquals("$mode", enabled, packagePlan.shouldInstallHooks(executionPlan))
         }
     }
 
@@ -82,11 +81,10 @@ class PackagePlanTest {
 
         assertTrue(executionPlan.viewportEnabled)
         assertFalse(packagePlan.shouldInstallHooks(executionPlan))
-        assertFalse(packagePlan.shouldInstallLegacyHooks(executionPlan))
     }
 
     @Test
-    fun legacyKeepsFieldRewriteOnlyEligibilityWhenSharedFontModeIsOff() {
+    fun fieldRewriteStaysEligibleWhenSharedFontModeIsOff() {
         val packageName = "com.example.app"
         val store = DpisConfigStore(FakePrefs()).apply {
             setTargetFontScalePercent(packageName, 120)
@@ -98,7 +96,6 @@ class PackagePlanTest {
 
         assertEquals(com.dpis.module.hooks.FontMode.FIELD_REWRITE.name.lowercase(), executionPlan.resolvedFontMode)
         assertTrue(packagePlan.shouldInstallHooks(executionPlan))
-        assertTrue(packagePlan.shouldInstallLegacyHooks(executionPlan))
     }
 
     @Test
@@ -112,7 +109,6 @@ class PackagePlanTest {
 
         assertTrue(packagePlan.typefaceActive)
         assertTrue(packagePlan.shouldInstallHooks(executionPlan))
-        assertTrue(packagePlan.shouldInstallLegacyHooks(executionPlan))
     }
 
     @Test

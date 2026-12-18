@@ -1,6 +1,5 @@
 package com.dpis.module.templates
 
-import com.dpis.module.BuildConfig
 import com.dpis.module.SourceSmokeTestPaths
 
 import org.junit.Assert.assertFalse
@@ -13,7 +12,7 @@ class BatchScopeRequestCoordinatorSourceSmokeTest {
         val coordinator = read("src/main/java/com/dpis/module/templates/BatchScopeRequestCoordinator.kt")
         val workspace = read("src/main/java/com/dpis/module/templates/ui/TemplateWorkspaceCoordinator.kt")
 
-        assertTrue(coordinator.contains("BuildConfig.FLAVOR == \"modern\""))
+        assertTrue(coordinator.contains("if (requester == null)"))
         assertTrue(coordinator.contains("requester.getScope()"))
         assertTrue(coordinator.contains("requester.requestScope(requestPackages"))
         assertFalse(coordinator.contains("singletonList"))

@@ -220,23 +220,17 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.preview.outputs.version_name }}
         run: |
-          APKS=(
-            "app/build/outputs/apk/modern/release/DPIS_${VERSION_NAME}.apk"
-            "app/build/outputs/apk/legacy/release/DPIS_${VERSION_NAME}_legacy.apk"
-          )
-          for apk in "${APKS[@]}"; do
-            if [[ ! -f "$apk" ]]; then
-              echo "APK not found: $apk"
-              exit 1
-            fi
-          done
+          APK="app/build/outputs/apk/modern/release/DPIS_${VERSION_NAME}.apk"
+          if [[ ! -f "$APK" ]]; then
+            echo "APK not found: $APK"
+            exit 1
+          fi
 
           {
             echo "### APK checksums"
             echo "| Package | SHA256 |"
             echo "|:--|:--|"
-            echo "| modern | \`$(sha256sum "${APKS[0]}" | awk '{print $1}')\` |"
-            echo "| legacy | \`$(sha256sum "${APKS[1]}" | awk '{print $1}')\` |"
+            echo "| modern | \`$(sha256sum "$APK" | awk '{print $1}')\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload modern preview APK artifact
@@ -245,13 +239,6 @@ jobs:
           if-no-files-found: error
           archive: false
           path: app/build/outputs/apk/modern/release/DPIS_${{ steps.preview.outputs.version_name }}.apk
-
-      - name: Upload legacy preview APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          if-no-files-found: error
-          archive: false
-          path: app/build/outputs/apk/legacy/release/DPIS_${{ steps.preview.outputs.version_name }}_legacy.apk
 
       - name: Send APKs to Telegram
         shell: bash
@@ -288,16 +275,11 @@ jobs:
             fi
           fi
 
-          APKS=(
-            "app/build/outputs/apk/modern/release/DPIS_${VERSION_NAME}.apk"
-            "app/build/outputs/apk/legacy/release/DPIS_${VERSION_NAME}_legacy.apk"
-          )
-          for apk in "${APKS[@]}"; do
-            if [[ ! -f "$apk" ]]; then
-              echo "APK not found: $apk"
-              exit 1
-            fi
-          done
+          APK="app/build/outputs/apk/modern/release/DPIS_${VERSION_NAME}.apk"
+          if [[ ! -f "$APK" ]]; then
+            echo "APK not found: $APK"
+            exit 1
+          fi
 
           latest_formal_release_tag() {
             git for-each-ref --merged "${{ github.sha }}" \
@@ -322,7 +304,7 @@ jobs:
           if [[ "$REF_TYPE" == "branch" && "$REF_NAME" != "main" ]]; then
             BRANCH_NAME="$REF_NAME"
           fi
-          MEDIA_JSON="$(
+          CAPTION="$(
             python scripts/telegram-preview-media.py \
               --title-preset preview \
               --short-sha "$SHORT_SHA" \
@@ -342,9 +324,9 @@ jobs:
             [[ -z "$chat_id" ]] && continue
             args=(
               --form-string "chat_id=${chat_id}"
-              --form-string "media=${MEDIA_JSON}"
-              -F "modern_apk=@${APKS[0]}"
-              -F "legacy_apk=@${APKS[1]}"
+              --form-string "caption=${CAPTION}"
+              --form-string "parse_mode=HTML"
+              -F "document=@${APK}"
             )
             if [[ -n "$TELEGRAM_MESSAGE_THREAD_ID" ]]; then
               args+=(--form-string "message_thread_id=${TELEGRAM_MESSAGE_THREAD_ID}")
@@ -354,5 +336,5 @@ jobs:
             fi
             curl --fail --show-error --silent \
               "${args[@]}" \
-              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMediaGroup"
+              "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
           done

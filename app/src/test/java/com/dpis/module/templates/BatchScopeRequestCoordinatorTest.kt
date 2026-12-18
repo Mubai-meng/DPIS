@@ -12,7 +12,7 @@ class BatchScopeRequestCoordinatorTest {
     fun modernRequestsMissingPackagesInOneBatch() {
         val host = RecordingHost()
         val requester = FakeRequester(scopePackages = listOf("com.example.in.scope"))
-        val coordinator = BatchScopeRequestCoordinator(host, requester, true)
+        val coordinator = BatchScopeRequestCoordinator(host, requester)
 
         val result = coordinator.requestMissingScope(
             listOf("com.example.in.scope", "com.example.missing.one", "com.example.missing.two"),
@@ -26,15 +26,13 @@ class BatchScopeRequestCoordinatorTest {
     }
 
     @Test
-    fun compatDoesNotRequestAndShowsManualGuidance() {
+    fun missingRequesterDoesNotRequestAndShowsManualGuidance() {
         val host = RecordingHost()
-        val requester = FakeRequester()
-        val result = BatchScopeRequestCoordinator(host, requester, false)
+        val result = BatchScopeRequestCoordinator(host, null)
             .requestMissingScope(listOf("com.example.app"))
 
         assertFalse(result.requestStarted)
         assertTrue(result.manualRequired)
-        assertEquals(0, requester.requestCallCount)
         assertEquals(R.string.quick_template_scope_manual_required, host.toastIds.first())
     }
 
@@ -42,7 +40,7 @@ class BatchScopeRequestCoordinatorTest {
     fun unknownScopeDoesNotRollbackAndShowsManualGuidance() {
         val host = RecordingHost()
         val requester = FakeRequester(throwOnGetScope = true)
-        val result = BatchScopeRequestCoordinator(host, requester, true)
+        val result = BatchScopeRequestCoordinator(host, requester)
             .requestMissingScope(listOf("com.example.app"))
 
         assertFalse(result.requestStarted)
@@ -55,7 +53,7 @@ class BatchScopeRequestCoordinatorTest {
     fun partialApprovalRefreshesActualScopeState() {
         val host = RecordingHost()
         val requester = FakeRequester()
-        val coordinator = BatchScopeRequestCoordinator(host, requester, true)
+        val coordinator = BatchScopeRequestCoordinator(host, requester)
 
         coordinator.requestMissingScope(listOf("com.example.one", "com.example.two"))
         requester.listener!!.onScopeRequestApproved(mutableListOf("com.example.one"))
@@ -68,7 +66,7 @@ class BatchScopeRequestCoordinatorTest {
     fun ignoresBatchWhileAnotherScopeRequestIsAwaitingConfirmation() {
         val host = RecordingHost()
         val requester = FakeRequester()
-        val coordinator = BatchScopeRequestCoordinator(host, requester, true)
+        val coordinator = BatchScopeRequestCoordinator(host, requester)
 
         coordinator.requestMissingScope(listOf("com.example.one"))
         val second = coordinator.requestMissingScope(listOf("com.example.two"))

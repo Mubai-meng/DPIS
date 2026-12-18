@@ -38,7 +38,7 @@ jobs:
           VERSION_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
           APK_FILE="$(find ./assets -maxdepth 1 -type f -name "DPIS_${VERSION}.apk" -print -quit)"
           if [[ -z "$APK_FILE" ]]; then
-            APK_FILE="$(find ./assets -maxdepth 1 -type f -name "DPIS_*.apk" ! -name "*_legacy.apk" -print -quit)"
+            APK_FILE="$(find ./assets -maxdepth 1 -type f -name "DPIS_*.apk" -print -quit)"
           fi
           if [[ -z "$APK_FILE" ]]; then
             echo "Modern APK not found in assets"

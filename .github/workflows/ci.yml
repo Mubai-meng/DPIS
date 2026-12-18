@@ -92,7 +92,7 @@ jobs:
       - name: Build debug APKs
         shell: bash
         run: |
-          ./gradlew :app:assembleModernDebug :app:assembleLegacyDebug \
+          ./gradlew :app:assembleModernDebug \
             --no-daemon --no-configuration-cache --stacktrace
 
       - name: Show native cache statistics
@@ -109,7 +109,7 @@ jobs:
             echo "### PR debug APK checksums"
             echo "| Package | SHA256 |"
             echo "|:--|:--|"
-            for apk in app/build/outputs/apk/modern/debug/*.apk app/build/outputs/apk/legacy/debug/*.apk; do
+            for apk in app/build/outputs/apk/modern/debug/*.apk; do
               [[ -f "$apk" ]] || continue
               package="$(basename "$apk")"
               echo "| ${package} | \`$(sha256sum "$apk" | awk '{print $1}')\` |"
@@ -125,7 +125,6 @@ jobs:
           retention-days: 7
           path: |
             app/build/outputs/apk/modern/debug/*.apk
-            app/build/outputs/apk/legacy/debug/*.apk
 
   unit-tests:
     if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')
@@ -163,10 +162,8 @@ jobs:
         run: |
           if [[ -n "${TEST_FILTER}" ]]; then
             ./gradlew :app:testModernDebugUnitTest --tests "${TEST_FILTER}" --no-daemon --no-configuration-cache --stacktrace
-            ./gradlew :app:testLegacyDebugUnitTest --tests "${TEST_FILTER}" --no-daemon --no-configuration-cache --stacktrace
           else
             ./gradlew :app:testModernDebugUnitTest --no-daemon --no-configuration-cache --stacktrace
-            ./gradlew :app:testLegacyDebugUnitTest --no-daemon --no-configuration-cache --stacktrace
           fi
 
       - name: Upload unit-test reports
@@ -177,9 +174,7 @@ jobs:
           if-no-files-found: warn
           path: |
             app/build/reports/tests/testModernDebugUnitTest
-            app/build/reports/tests/testLegacyDebugUnitTest
             app/build/test-results/testModernDebugUnitTest
-            app/build/test-results/testLegacyDebugUnitTest
 
   lint:
     if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--')
