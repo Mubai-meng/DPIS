@@ -26,15 +26,22 @@ requested font mode
         +-- no DPIS font route
 ```
 
+A positive configured percentage, including `100%`, is an absolute target on
+routes that support an absolute override. With an enabled font mode, `100%`
+can override a non-default system scale; with `off`, the system scale is left
+alone. Multiplication-only routes still treat a factor of `1.0` as a no-op.
+
 ## Ownership Boundaries
 
 - User-facing font mode selects the high-level strategy: `system`, `compat`, or
   `off`.
 - The custom font hook-chain dialog configures only compat / field-rewrite
   routes.
-- Source ownership mirrors that semantic split: hook-domain planning lives under
-  `fonts.hookdomain`, while app-process font property delivery, resource-font
-  scheduling, and font hook installers live under `runtime.font`.
+- Source ownership mirrors that semantic split: hook-domain planning and font
+  settings/library UI live under `fonts`; font property delivery and font hook
+  installers live under `runtime.font`. `runtime.resources` owns resource hooks
+  and projection writes; its `FontMetricsRead` adapter consumes font policy and
+  scheduling decisions without owning them.
 - `system_server_font` and `activity_thread_font` are internal scheduler
   domains. They are not user-customizable hook-chain switches and are not saved
   in custom hook-chain overrides.
@@ -103,10 +110,37 @@ DPIS route fixes should prefer this order:
 4. Add a new independent route only when the existing route model cannot safely
    represent the behavior.
 
+## Runtime Property Identity And Upgrade
+
+Font scale/mode, typeface, custom hook domains, native font overrides and Rust
+binary paths use `debug.dpis.<field>.<userId>.<packageHash>` (and persistent
+mirrors where applicable). User 0 also has an explicit prefix. Store-backed
+publishing uses the DPIS archive owner; system_server uses the target Activity
+or app UID. Native consumers use their process UID's Android user, not the
+system-server publisher's identity.
+
+Unscoped legacy font properties are ignored and left untouched: their writer's
+user cannot be recovered safely. Opening each user's DPIS republishes that
+user's saved configuration. Missing properties must not copy another user's
+settings. Explicit zero/off prevents persistent positive values reappearing;
+clearing font scale does not clear the independently selected typeface.
+
+The native proxy uses the same scoped naming contract. Process-local JNI and
+Rust environment/cmdline values remain usable without inventing a shared
+property owner. Scoped forcefont, including zero, has priority over a JNI target;
+absence does not replace JNI state. Previously deployed proxy copies need to
+be refreshed from the upgraded module before testing native effectiveness.
+
+Native policy regression test: compile
+`app/src/test/cpp/font_property_keys_test.cpp` with C++17 and
+`-I app/src/main/cpp`; run the executable locally with a C++ toolchain, or build
+it with the Android NDK's target clang++ and run it through ADB. The test uses
+in-memory property readers, needs no Root, and does not mutate system properties.
+
 ## Imported Typeface Transport
 
 Typeface replacement is independent from font-scale mode selection. A configured
-`FontFace` is loaded once when the target process installs its typeface hooks;
+`Face` is loaded once when the target process installs its typeface hooks;
 the selected face is then retained for that process lifetime.
 
 TTF, OTF, and TTC are all supported font-library inputs. A TTC is inspected as
@@ -135,8 +169,17 @@ the embedded face family/style label.
   failed cleanup of that optional copy must be recorded, but must not prevent
   the user from deleting the private font and its catalog entry.
 - Both Modern and Legacy use the same descriptor/file loader and pass the TTC
-  index. A failed requested TTC face keeps the app's original Typeface; it must
-  not silently use face zero.
+  index. After Provider failure, they try the catalog file and then the published
+  candidates in order: exact-ID TTF, OTF, TTC, followed by the shared TTC for a
+  face ID. An unavailable or unloadable candidate does not stop the search;
+  the first successfully loaded candidate wins. All candidates retain the selected
+  index. If none loads, the app's original Typeface remains; a failed requested
+  TTC face must not silently use face zero.
+- File loads use `Typeface.Builder` without a fallback family, so a failed build
+  remains a failure rather than the compatibility `createFromFile` default-font
+  result. The Flutter native route extracts the selected TTC face to a standalone
+  SFNT before asset replacement because JNI accepts a path without a face index.
+  Flutter/Skia rendering of that extracted face still requires device evidence.
 - Saving a different face affects the next target process creation. Do not add
   cross-process config reads to TextView or Paint hot paths.
 - Feedback diagnostics record the typeface route as stable boundaries:

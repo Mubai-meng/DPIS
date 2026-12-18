@@ -1,10 +1,10 @@
-package com.dpis.module
+package com.dpis.module.appconfig
 
 import com.dpis.module.appconfig.editor.AppConfigEditorChip
 import com.dpis.module.appconfig.editor.AppConfigEditorSession
 import com.dpis.module.appconfig.editor.EditorDraft
 import com.dpis.module.applist.AppListItem
-import com.dpis.module.fonts.FontApplyMode
+import com.dpis.module.fonts.runtime.FontApplyMode
 import com.dpis.module.templates.TemplateConfigValue
 import com.dpis.module.templates.TemplateConfigValueAdapters
 import com.dpis.module.viewport.ViewportApplyMode
@@ -193,6 +193,32 @@ class AppConfigEditorSessionTest {
 
         assertEquals(AppConfigEditorChip.NONE, cleared.chip)
         assertTrue(cleared.prefillInvalidated)
+    }
+
+    @Test
+    fun resettingAutomaticHookDomainsDoesNotMakeCompatModeUnsaved() {
+        val baseline = AppConfigEditorSession.open(app(), true, PREFILL).draft
+            .withViewportInput(ViewportTargetType.RELATIVE_SCALE, "110")
+            .withAdvancedConfig(null, null, ViewportApplyMode.COMPAT, false, false)
+        val resetDraft = baseline.withAdvancedConfig(
+            null,
+            "",
+            ViewportApplyMode.COMPAT,
+            true,
+            false,
+        )
+        val session = AppConfigEditorSession(baseline, null, resetDraft, false)
+        val customEmpty = baseline.withAdvancedConfig(
+            null,
+            "",
+            ViewportApplyMode.COMPAT,
+            false,
+            false,
+        )
+
+        assertTrue(baseline.hasSamePersistedConfig(resetDraft))
+        assertFalse(baseline.hasSamePersistedConfig(customEmpty))
+        assertEquals(AppConfigEditorChip.NONE, session.chip)
     }
 
     @Test

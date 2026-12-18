@@ -1,4 +1,4 @@
-package com.dpis.module;
+package com.dpis.module.viewport;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -35,6 +35,13 @@ public class ViewportOverrideTest {
 
         ViewportOverride.Result appFrame = ViewportOverride.derive(config, 320);
         assertEquals(654, appFrame.heightDp);
+    }
+
+    @Test
+    public void fullWidthInsetContentIsNotTreatedAsDisplayBounds() {
+        assertTrue(ViewportOverride.isInsetContentPixels(1080, 2208, 1080, 2376));
+        assertFalse(ViewportOverride.isInsetContentPixels(1080, 2376, 1080, 2376));
+        assertFalse(ViewportOverride.isInsetContentPixels(900, 2208, 1080, 2376));
     }
 
     @Test

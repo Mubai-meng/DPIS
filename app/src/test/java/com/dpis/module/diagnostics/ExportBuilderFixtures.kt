@@ -1,6 +1,6 @@
 package com.dpis.module.diagnostics
 
-import com.dpis.module.fonts.FontApplyMode
+import com.dpis.module.fonts.runtime.FontApplyMode
 import com.dpis.module.root.RootAccessProbe
 import com.dpis.module.viewport.ViewportApplyMode
 import com.dpis.module.viewport.ViewportTargetSpec
@@ -17,9 +17,11 @@ internal object ExportBuilderFixtures {
     fun builder(
         appLogs: List<DpisLogEntry?> = emptyList(),
         rawLog: String = "",
+        markerStream: String = "",
     ) = ExportBuilder(
         ExportBuilder.DpisLogReader { appLogs },
         ExportBuilder.RawLogReader { LogReadResult(0, "test-source", rawLog, "") },
+        ExportBuilder.MarkerStreamReader { markerStream },
     )
 
     fun appLog(message: String, timestampMillis: Long): DpisLogEntry = DpisLogEntry(
@@ -38,6 +40,9 @@ internal object ExportBuilderFixtures {
         timelineEvents: List<String> = listOf("11-14 22:13:20.000 session started"),
         packageName: String = "com.example.app",
         wechatDpi: Int? = null,
+        hookPlanDiagnostics: Coordinator.Host.HookPlanDiagnostics? = null,
+        probeHooksEnabled: Boolean = false,
+        performanceSnapshot: PerformanceSnapshot? = null,
     ): Coordinator.Result {
         val request = Coordinator.Request(
             packageName,
@@ -67,6 +72,14 @@ internal object ExportBuilderFixtures {
             true,
             "summary",
             timelineEvents,
+            performanceSnapshot,
+            false,
+            0L,
+            false,
+            "",
+            ByteArray(0),
+            hookPlanDiagnostics = hookPlanDiagnostics,
+            probeHooksEnabled = probeHooksEnabled,
         )
     }
 

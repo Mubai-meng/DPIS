@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -35,10 +39,10 @@
         android:enableOnBackInvokedCallback="true"
         tools:ignore="MissingApplicationIcon">
         <activity
-            android:name=".fonts.FontLibraryActivity"
+            android:name=".fonts.ui.FontLibraryActivity"
             android:exported="false" />
         <activity
-            android:name=".fonts.FontDetailActivity"
+            android:name=".fonts.ui.FontDetailActivity"
             android:exported="false" />
         <activity
             android:name=".templates.QuickTemplateTargetSelectionActivity"
@@ -67,6 +71,15 @@
         <activity
             android:name=".diagnostics.LogActivity"
             android:exported="false" />
+        <!-- Debug-only automatic diagnostic host: adb (or root shell) starts it with an
+             explicit in-package intent. It is not part of the normal UI and is rejected
+             outside DEBUG builds. noHistory must stay false: the target app comes to the
+             foreground for the whole capture, and a destroyed host would tear the session down. -->
+        <activity
+            android:name=".diagnostics.DiagnosticAutomationActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="" />
         <activity
             android:name=".quickconfig.QuickConfigActivity"
             android:excludeFromRecents="true"
@@ -109,9 +122,19 @@
         </receiver>
 
         <service
-            android:name=".fonts.FontDebugOverlayService"
+            android:name=".fonts.diagnostics.FontDebugOverlayService"
             android:enabled="true"
             android:exported="false" />
+
+        <service
+            android:name=".diagnostics.device.DiagnosticForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="用户主动启动的 10–60 秒设备诊断数据采集" />
+        </service>
 
         <service
             android:name=".QuickConfigTileService"
@@ -129,13 +152,13 @@
         </service>
 
         <provider
-            android:name=".fonts.FontDebugStatsProvider"
+            android:name=".fonts.diagnostics.FontDebugStatsProvider"
             android:authorities="${applicationId}.fontdebugstats"
             android:enabled="true"
             android:exported="true" />
 
         <provider
-            android:name=".fonts.FontFileProvider"
+            android:name=".fonts.provider.FontFileProvider"
             android:authorities="${applicationId}.fonts"
             android:enabled="true"
             android:exported="true" />

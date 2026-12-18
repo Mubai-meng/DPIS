@@ -4,13 +4,35 @@ import android.content.res.Configuration
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import com.dpis.module.config.DpisConfigStore
-import com.dpis.module.fonts.FontApplyMode
+import com.dpis.module.diagnostics.RuntimeHotPathEvents
+import com.dpis.module.diagnostics.device.RuntimeTransport
+import com.dpis.module.hooks.FontRouteDecision
+import com.dpis.module.hooks.ProcessRuntimeSnapshotRegistry
+import com.dpis.module.fonts.runtime.FontApplyMode
 import com.dpis.module.viewport.DensityOverride
 import com.dpis.module.viewport.EffectiveModeResolver
 import kotlin.math.abs
 
 object FontScaleOverride {
     const val EPSILON: Float = 0.0001f
+
+    /** A configured app-process target, even when it equals the default scale (100%). */
+    @JvmStatic
+    fun resolveActiveAppTargetPercent(
+        store: DpisConfigStore?,
+        packageName: String,
+    ): Int? {
+        val percent = store?.getTargetFontScalePercent(packageName) ?: return null
+        return percent.takeIf {
+            it > 0 && store.isTargetDpisEnabled(packageName) &&
+                FontApplyMode.isEnabled(
+                    EffectiveModeResolver.resolveFontMode(
+                        store.getTargetFontApplyMode(packageName),
+                        store.isSystemServerHooksEnabled(),
+                    ),
+                )
+        }
+    }
 
     @JvmStatic
     fun resolve(store: DpisConfigStore?, packageName: String, currentFontScale: Float): Result {
@@ -48,24 +70,144 @@ object FontScaleOverride {
         resourceScope: Any?,
         store: DpisConfigStore?,
         packageName: String,
-        currentFontScale: Float
+        currentFontScale: Float,
+    ): Result = resolveForResourcesInternal(
+        resourceScope, store, packageName, currentFontScale, false,
+    )
+
+    @JvmStatic
+    fun resolveForResourcesWithOwnerReuse(
+        resourceScope: Any?,
+        store: DpisConfigStore?,
+        packageName: String,
+        currentFontScale: Float,
+    ): Result = resolveForResourcesInternal(
+        resourceScope, store, packageName, currentFontScale, true,
+    )
+
+    private fun resolveForResourcesInternal(
+        resourceScope: Any?,
+        store: DpisConfigStore?,
+        packageName: String,
+        currentFontScale: Float,
+        ownerReuseEnabled: Boolean,
     ): Result {
-        val targetFactor = targetFactorForResources(store, packageName)
-        ResourcesFontScheduler.observeResourcesFontScale(
+        val captureActive = RuntimeTransport.isCaptureActive
+        val snapshotStartedAt = if (captureActive) System.nanoTime() else 0L
+        val route = ProcessRuntimeSnapshotRegistry.forPackage(packageName)
+        val snapshot = route?.font
+        val targetFactor = snapshot?.targetFactor ?: targetFactorForResources(store, packageName)
+        val snapshotPath = when {
+            route == null -> "route_snapshot_missing"
+            snapshot == null -> "font_snapshot_missing"
+            snapshot.enabled -> "font_route_enabled"
+            else -> "font_route_off"
+        }
+        if (captureActive) {
+            RuntimeHotPathEvents.recordBodySample(
+                packageName,
+                "font.resources.snapshot",
+                System.nanoTime() - snapshotStartedAt,
+                snapshotPath,
+            )
+        }
+        if (ownerReuseEnabled && resourceScope != null && route != null && snapshot != null) {
+            val cacheCheckStartedAt = if (captureActive) System.nanoTime() else 0L
+            val cached = ResourcesFontScheduler.cachedResolution(
+                resourceScope,
+                packageName,
+                route.generation,
+                currentFontScale,
+                targetFactor,
+            )
+            if (cached != null) {
+                if (captureActive) {
+                    RuntimeHotPathEvents.recordBodySample(
+                        packageName,
+                        "font.resources.resolve",
+                        System.nanoTime() - cacheCheckStartedAt,
+                        if (cached.changed) "owner_reuse_hit_changed" else "owner_reuse_hit_same_value",
+                    )
+                }
+                return cached
+            }
+        }
+        // Store-backed fallbacks stay uncached; only a concrete owner with an
+        // immutable process route can safely reuse scheduler arbitration.
+        if (resourceScope != null && targetFactor > 0f) {
+            val observeStartedAt = if (captureActive) System.nanoTime() else 0L
+            ResourcesFontScheduler.observeResourcesFontScale(
+                resourceScope,
+                packageName,
+                if (currentFontScale > 0f) currentFontScale else 1.0f,
+                targetFactor,
+            )
+            if (captureActive) {
+                RuntimeHotPathEvents.recordBodySample(
+                    packageName,
+                    "font.resources.observe",
+                    System.nanoTime() - observeStartedAt,
+                    "scheduler_observe",
+                )
+            }
+        }
+        val resolveStartedAt = if (captureActive) System.nanoTime() else 0L
+        val resolved = snapshot?.let {
+            resolveFromSnapshot(it, currentFontScale)
+        } ?: resolve(store, packageName, currentFontScale)
+        val stateVersionBeforeSuppression = ResourcesFontScheduler.stateVersion()
+        val result = ResourcesFontScheduler.maybeSuppressResourcesFont(
             resourceScope,
             packageName,
-            if (currentFontScale > 0f) currentFontScale else 1.0f,
-            targetFactor
+            resolved,
         )
-        return ResourcesFontScheduler.maybeSuppressResourcesFont(
-            resourceScope,
-            packageName,
-            resolve(store, packageName, currentFontScale)
+        if (ownerReuseEnabled && resourceScope != null && route != null && snapshot != null) {
+            ResourcesFontScheduler.rememberResolution(
+                resourceScope,
+                packageName,
+                route.generation,
+                currentFontScale,
+                targetFactor,
+                stateVersionBeforeSuppression,
+                result,
+            )
+        }
+        val resolvePath = when {
+            snapshot == null -> if (result.changed) "store_fallback_changed" else "store_fallback_same_value"
+            !snapshot.enabled -> if (result.changed) "font_route_off_changed" else "font_route_off_same_value"
+            result.changed -> "route_snapshot_changed"
+            else -> "route_snapshot_same_value"
+        }
+        if (captureActive) {
+            RuntimeHotPathEvents.recordBodySample(
+                packageName,
+                "font.resources.resolve",
+                System.nanoTime() - resolveStartedAt,
+                resolvePath,
+            )
+        }
+        return result
+    }
+
+    private fun resolveFromSnapshot(
+        snapshot: FontRouteDecision,
+        currentFontScale: Float,
+    ): Result {
+        val original = if (currentFontScale > 0f) currentFontScale else 1.0f
+        val effective = if (snapshot.enabled) snapshot.targetFactor else original
+        return Result(
+            original,
+            effective,
+            snapshot.targetPercent,
+            abs(effective - original) > EPSILON,
         )
     }
 
     @JvmStatic
     fun targetFactorForResources(store: DpisConfigStore?, packageName: String): Float {
+        ProcessRuntimeSnapshotRegistry.forPackage(packageName)?.font?.let {
+            return it.targetFactor
+        }
         val targetPercent =
             if (store != null) store.getTargetFontScalePercent(packageName) else null
         if (targetPercent == null || targetPercent <= 0) {

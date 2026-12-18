@@ -1,4 +1,6 @@
-package com.dpis.module;
+package com.dpis.module.viewport;
+
+import com.dpis.module.FakePrefs;
 
 import com.dpis.module.viewport.ViewportApplyMode;
 import com.dpis.module.viewport.ViewportModePolicy;
@@ -13,6 +15,14 @@ import static org.junit.Assert.assertTrue;
 import com.dpis.module.config.DpisConfigStore;
 
 public class ViewportModePolicyTest {
+    @Test
+    public void compatPreservesSourceDensityWhileTargetModesWriteTargetDensity() {
+        assertFalse(ViewportModePolicy.shouldWriteTargetConfigurationDensity(
+                ViewportApplyMode.COMPAT));
+        assertTrue(ViewportModePolicy.shouldWriteTargetConfigurationDensity(
+                ViewportApplyMode.SYSTEM));
+    }
+
     @Test
     public void systemModeTurnsOffInAppProcessWhenSystemHookOff() {
         FakePrefs prefs = new FakePrefs();

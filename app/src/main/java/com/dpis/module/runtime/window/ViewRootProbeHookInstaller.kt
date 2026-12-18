@@ -4,10 +4,11 @@ import android.graphics.Rect
 import android.view.View
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.diagnostics.RuntimeHotPathEvents
+import com.dpis.module.hooks.ProcessRuntimeSnapshotRegistry
 import com.dpis.module.runtime.ProcessScopedInstallGate
-import com.dpis.module.viewport.VirtualDisplayState
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedInterface.Hooker
+import com.dpis.module.runtime.hooks.HookBackend
+import com.dpis.module.runtime.hooks.HookBackend.Hooker
+import com.dpis.module.viewport.state.VirtualDisplayState
 import java.lang.reflect.Field
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -63,7 +64,7 @@ object ViewRootProbeHookInstaller {
 
     @JvmStatic
     @Throws(ReflectiveOperationException::class)
-    fun install(xposed: XposedInterface, packageName: String?) {
+    fun install(xposed: HookBackend, packageName: String?) {
         if (ProcessScopedInstallGate.isInstalledForCurrentProcess(installedPid)) {
             return
         }
@@ -93,9 +94,9 @@ object ViewRootProbeHookInstaller {
                 DpisLog.i("ViewRoot probe skipped: performTraversals unavailable")
             } else {
                 xposed.hook(performTraversalsMethod)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain: XposedInterface.Chain? ->
-                        val active = chain!!
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: HookBackend.Chain ->
+                        val active = chain
                         val thisObject = active.thisObject
                         if (LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
                             DpisLog.i(buildPerformTraversalsLog(installedPackageName, thisObject))
@@ -113,9 +114,9 @@ object ViewRootProbeHookInstaller {
                 DpisLog.i("ViewRoot probe skipped: performMeasure unavailable")
             } else {
                 xposed.hook(performMeasureMethod)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain: XposedInterface.Chain? ->
-                        val active = chain!!
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: HookBackend.Chain ->
+                        val active = chain
                         if (MEASURE_LOG_COUNT.incrementAndGet() <= MAX_LOGS) {
                             val args = active.args
                             if (args.size >= 2) {
@@ -147,9 +148,9 @@ object ViewRootProbeHookInstaller {
                 DpisLog.i("ViewRoot probe skipped: setFrame unavailable")
             } else {
                 xposed.hook(setFrameMethod)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain: XposedInterface.Chain? ->
-                        val active = chain!!
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: HookBackend.Chain ->
+                        val active = chain
                         // The frame override is a functional hook, not a probe.
                         // It used to sit inside the `FRAME_LOG_COUNT` budget, so
                         // after the eighth frame the viewport override silently
@@ -240,7 +241,7 @@ object ViewRootProbeHookInstaller {
         oldWidth: Int,
         oldHeight: Int,
         frame: Rect?,
-        withinRelayout: Boolean
+        withinRelayout: Boolean?
     ): String {
         val newWidth = if (frame != null) frame.width() else -1
         val newHeight = if (frame != null) frame.height() else -1
@@ -253,9 +254,9 @@ object ViewRootProbeHookInstaller {
         oldHeight: Int,
         newWidth: Int,
         newHeight: Int,
-        withinRelayout: Boolean,
+        withinRelayout: Boolean?,
     ): String {
-        return "ViewRoot probe(setFrame): withinRelayout=$withinRelayout, " +
+        return "ViewRoot probe(setFrame): withinRelayout=${withinRelayout ?: "unknown"}, " +
                 "frame=${newWidth}x$newHeight, oldWinFrame=${oldWidth}x$oldHeight"
     }
 
@@ -266,10 +267,10 @@ object ViewRootProbeHookInstaller {
         oldHeight: Int,
         newWidth: Int,
         newHeight: Int,
-        withinRelayout: Boolean,
+        withinRelayout: Boolean?,
     ): String {
         return "ViewRoot probe(setFrame): package=${safePackage(packageName)}, " +
-                "withinRelayout=$withinRelayout, frame=${newWidth}x$newHeight, " +
+                "withinRelayout=${withinRelayout ?: "unknown"}, frame=${newWidth}x$newHeight, " +
                 "oldWinFrame=${oldWidth}x$oldHeight"
     }
 
@@ -353,23 +354,28 @@ object ViewRootProbeHookInstaller {
     private fun buildSetFrameLog(
         viewRootImpl: Any?,
         frame: Rect?,
-        withinRelayout: Boolean
+        withinRelayout: Boolean?
     ): String {
-        return buildSetFrameLog(
-            installedPackageName,
-            readRectWidth(viewRootImpl, "mWinFrame"),
-            readRectHeight(viewRootImpl, "mWinFrame"),
-            if (frame != null) frame.width() else -1,
-            if (frame != null) frame.height() else -1,
-            withinRelayout,
-        )
+        val newWidth = if (frame != null) frame.width() else -1
+        val newHeight = if (frame != null) frame.height() else -1
+        return "ViewRoot probe(setFrame): package=${safePackage(installedPackageName)}, " +
+            "withinRelayout=${withinRelayout ?: "unknown"}, " +
+            "frame=${newWidth}x$newHeight, " +
+            "oldWinFrame=${readRectWidth(viewRootImpl, "mWinFrame")}x${readRectHeight(viewRootImpl, "mWinFrame")}"
     }
 
     private fun maybeOverrideSetFrame(viewRootImpl: Any?, frame: Rect?) {
         if (viewRootImpl == null || frame == null) {
             return
         }
-        val override = VirtualDisplayState.get() ?: return
+        val packageName = installedPackageName ?: return
+        val snapshot = ProcessRuntimeSnapshotRegistry.forPackage(packageName) ?: return
+        val override = VirtualDisplayState.findDisplayRecordForTarget(
+            packageName,
+            snapshot.viewport.targetSpec,
+            true,
+            snapshot.generation,
+        )?.virtualDisplayResult ?: return
         // This runs on every setFrame of every hooked process, so the relayout
         // result is read once instead of twice, and the Rect is taken from a
         // single scan instead of two independent ones.
@@ -395,7 +401,7 @@ object ViewRootProbeHookInstaller {
      * the remaining overloads (and the rest of the probe block) still install.
      */
     private fun hookNamedMethods(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         targetClass: Class<*>,
         methodName: String,
         logAfter: Boolean,
@@ -406,9 +412,9 @@ object ViewRootProbeHookInstaller {
             }
             try {
                 xposed.hook(method)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                    .intercept(Hooker { chain: XposedInterface.Chain? ->
-                        val active = chain!!
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
+                    .intercept(Hooker { chain: HookBackend.Chain ->
+                        val active = chain
                         if (logAfter) {
                             val result = active.proceed()
                             logRelayoutWindow(active.thisObject, result)

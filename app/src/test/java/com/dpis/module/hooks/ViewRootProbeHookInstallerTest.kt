@@ -1,4 +1,4 @@
-package com.dpis.module
+package com.dpis.module.hooks
 
 import com.dpis.module.runtime.window.ViewRootProbeHookInstaller
 import org.junit.Assert.assertEquals
@@ -33,6 +33,16 @@ class ViewRootProbeHookInstallerTest {
 
         assertEquals(
             "ViewRoot probe(setFrame): withinRelayout=true, frame=900x1840, oldWinFrame=1080x2376",
+            message,
+        )
+    }
+
+    @Test
+    fun buildsSetFrameLogWithoutRelayoutFlagForCurrentFrameworkSignature() {
+        val message = ViewRootProbeHookInstaller.buildSetFrameLog(1080, 2376, 900, 1840, null)
+
+        assertEquals(
+            "ViewRoot probe(setFrame): withinRelayout=unknown, frame=900x1840, oldWinFrame=1080x2376",
             message,
         )
     }

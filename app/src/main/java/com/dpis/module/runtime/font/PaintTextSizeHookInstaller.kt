@@ -4,13 +4,13 @@ import android.graphics.Paint
 import android.text.TextPaint
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.diagnostics.RuntimeHotPathEvents
-import com.dpis.module.fonts.FontDebugStatsReporter
-import com.dpis.module.fonts.FontMutationScheduler
-import com.dpis.module.fonts.PaintProvenanceTracker
-import com.dpis.module.runtime.hookapi.ModernApiCapabilities
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedInterface.HookBuilder
-import io.github.libxposed.api.XposedInterface.Hooker
+import com.dpis.module.fonts.diagnostics.DebugStatsReporter
+import com.dpis.module.fonts.runtime.MutationScheduler
+import com.dpis.module.fonts.diagnostics.ProvenanceTracker
+import com.dpis.module.runtime.hooks.HookBackend
+import com.dpis.module.runtime.hooks.HookBackend.HookBuilder
+import com.dpis.module.runtime.hooks.HookBackend.Hooker
+import com.dpis.module.runtime.hooks.HookCapabilities
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -30,11 +30,11 @@ internal object PaintTextSizeHookInstaller {
 
     @Throws(ReflectiveOperationException::class)
     fun installPaintTextSizeHooks(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         factor: Float,
         targetPercent: Int?,
         packageName: String?,
-        apiCapabilities: ModernApiCapabilities
+        apiCapabilities: HookCapabilities
     ) {
         val paintSetTextSize = Paint::class.java.getDeclaredMethod(
             "setTextSize", Float::class.javaPrimitiveType
@@ -57,8 +57,8 @@ internal object PaintTextSizeHookInstaller {
                 factor, targetPercent, packageName, apiCapabilities
             )
         } catch (t: Throwable) {
-            ForceTextSizeHookRuntime.logIfChanged(
-                ForceTextSizeHookRuntime.buildFontLogKey(packageName, "textpaint-hook-skip"),
+            ForceTextSizeDiagnostics.logIfChanged(
+                ForceTextSizeDiagnostics.buildFontLogKey(packageName, "textpaint-hook-skip"),
                 "DPIS_FONT TextPaint.setTextSize hook skipped: "
                         + t.javaClass.getSimpleName()
             )
@@ -66,7 +66,7 @@ internal object PaintTextSizeHookInstaller {
     }
 
     private fun installPaintTextSizeHook(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         method: Method,
         hookId: String,
         eventName: String,
@@ -76,39 +76,39 @@ internal object PaintTextSizeHookInstaller {
         factor: Float,
         targetPercent: Int?,
         packageName: String?,
-        apiCapabilities: ModernApiCapabilities
+        apiCapabilities: HookCapabilities
     ) {
         apiCapabilities.applyStableHookId<HookBuilder>(
-            xposed.hook(method).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE), hookId
-        ).intercept(Hooker { chain: XposedInterface.Chain? ->
+            xposed.hook(method).setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE), hookId
+        ).intercept(Hooker { chain: HookBackend.Chain ->
                     if (true == ForceTextSizeHookRuntime.INTERNAL_UPDATE.get()) {
-                        return@Hooker chain!!.proceed()
+                        return@Hooker chain.proceed()
                     }
                     if (!TextSizePolicy.isTargetPercentActive(targetPercent)) {
-                        return@Hooker chain!!.proceed()
+                        return@Hooker chain.proceed()
                     }
-                    val thisObject = chain!!.getThisObject()
+                    val thisObject = chain.thisObject
                     if (thisObject !is Paint) {
                         return@Hooker chain.proceed()
                     }
                     val incoming = chain.getArg(0) as Float
-                    val currentPx = thisObject.getTextSize()
-                    val transactionTarget = FontMutationScheduler.currentTransactionTarget()
+                    val currentPx = thisObject.textSize
+                    val transactionTarget = MutationScheduler.currentTransactionTarget()
                     // One map lookup and one entry monitor for all three
                     // provenance steps (drift invalidation, applied check,
                     // scaled resolution).
-                    val resolution = PaintProvenanceTracker.resolve(
+                    val resolution = ProvenanceTracker.resolve(
                         thisObject, currentPx, incoming, factor
                     )
                     val targetPx = resolution.targetPx
                     val strongerDomainOwns = ForceTextSizeHookRuntime.isInsideTextViewSetTextSize
-                    var decision = FontMutationScheduler.decide(
+                    var decision = MutationScheduler.decide(
                         incoming, currentPx, targetPx, factor, strongerDomainOwns,
                         transactionTarget, resolution.alreadyApplied
                     )
                     val captureOpen = RuntimeHotPathEvents.isCaptureOpen()
                     var detailSuffix = ""
-                    if (decision.action() == FontMutationScheduler.Action.APPLY) {
+                    if (decision.action() == MutationScheduler.Action.APPLY) {
                         // Walking the Java stack is by far the most expensive step
                         // on this path (full frame array copy plus symbolication).
                         // Measured over 51,401 APPLY decisions in a Telegram client
@@ -121,13 +121,13 @@ internal object PaintTextSizeHookInstaller {
                         if (captureOpen || LAYOUT_PROBE_BUDGET.get() > 0) {
                             val trace = Thread.currentThread().stackTrace
                             if (ForceTextSizeHookRuntime.isPaintSizeOwnedByTextLayout(trace)) {
-                                decision = FontMutationScheduler.decide(
+                                decision = MutationScheduler.decide(
                                     incoming, currentPx, targetPx, factor, true,
                                     transactionTarget, resolution.alreadyApplied
                                 )
                                 if (captureOpen) {
                                     detailSuffix =
-                                        ForceTextSizeHookRuntime.summarizePaintFallbackStack(trace)
+                                        ForceTextSizeDiagnostics.summarizePaintFallbackStack(trace)
                                 }
                             }
                             if (!captureOpen) {
@@ -135,8 +135,8 @@ internal object PaintTextSizeHookInstaller {
                             }
                         }
                     }
-                    if (decision.action() != FontMutationScheduler.Action.APPLY) {
-                        if (decision.action() == FontMutationScheduler.Action.KEEP_CURRENT) {
+                    if (decision.action() != MutationScheduler.Action.APPLY) {
+                        if (decision.action() == MutationScheduler.Action.KEEP_CURRENT) {
                             if (captureOpen) {
                                 RuntimeHotPathEvents.kept(
                                     packageName,
@@ -149,8 +149,8 @@ internal object PaintTextSizeHookInstaller {
                             }
                             return@Hooker null
                         }
-                        if (decision.action() == FontMutationScheduler.Action.PASS_THROUGH) {
-                            PaintProvenanceTracker.recordApplied(thisObject, incoming, factor)
+                        if (decision.action() == MutationScheduler.Action.PASS_THROUGH) {
+                            ProvenanceTracker.recordApplied(thisObject, incoming, factor)
                             if (captureOpen) {
                                 RuntimeHotPathEvents.kept(
                                     packageName,
@@ -180,10 +180,10 @@ internal object PaintTextSizeHookInstaller {
                     )
                     var result: Any?
                     try {
-                        result = FontMutationScheduler.withMutation(decision.targetPx(), factor) {
-                            chain.proceed(arrayOf<Any>(decision.targetPx()))
+                        result = MutationScheduler.withMutation(decision.targetPx(), factor) {
+                            chain.proceed(arrayOf<Any?>(decision.targetPx()))
                         }
-                        PaintProvenanceTracker.recordApplied(
+                        ProvenanceTracker.recordApplied(
                             thisObject,
                             decision.targetPx(),
                             factor
@@ -193,7 +193,7 @@ internal object PaintTextSizeHookInstaller {
                             eventName,
                             detail
                         )
-                        ForceTextSizeHookRuntime.bridgeMutationAppliedIfChanged(
+                        ForceTextSizeDiagnostics.bridgeMutationAppliedIfChanged(
                             xposed,
                             packageName,
                             hookId,
@@ -206,18 +206,18 @@ internal object PaintTextSizeHookInstaller {
                             detail
                         )
                     }
-                    if (ForceTextSizeHookRuntime.verboseFontLogsEnabled && DpisLog.isLoggingEnabled()) {
-                        ForceTextSizeHookRuntime.logSampled(
-                            ForceTextSizeHookRuntime.buildHotFontLogKey(packageName, sampleName),
+            if (ForceTextSizeDiagnostics.verboseFontLogsEnabled && DpisLog.isLoggingEnabled()) {
+                ForceTextSizeDiagnostics.logSampled(
+                    ForceTextSizeDiagnostics.buildHotFontLogKey(packageName, sampleName),
                             ("DPIS_FONT " + overrideLabel + ": in=" + incoming
                                     + ", out=" + decision.targetPx()
                                     + ", factor=" + factor
                                     + ", percent=" + targetPercent),
                             HOT_LOG_INTERVAL
                         )
-                        ForceTextSizeHookRuntime.logCallerSample(packageName, sampleName)
+                ForceTextSizeDiagnostics.logCallerSample(packageName, sampleName)
                     }
-                    FontDebugStatsReporter.record(
+                    DebugStatsReporter.record(
                         sampleName,
                         thisObject.javaClass.getName(),
                         null
@@ -233,16 +233,16 @@ internal object PaintTextSizeHookInstaller {
         currentPx: Float,
         factor: Float,
         strongerDomainOwns: Boolean
-    ): FontMutationScheduler.Decision {
-        val targetPx = PaintProvenanceTracker.resolveScaled(paint, incomingPx, factor)
-        return FontMutationScheduler.decide(
+    ): MutationScheduler.Decision {
+        val targetPx = ProvenanceTracker.resolveScaled(paint, incomingPx, factor)
+        return MutationScheduler.decide(
             incomingPx,
             currentPx,
             targetPx,
             factor,
             strongerDomainOwns,
             null,
-            PaintProvenanceTracker.isKnownApplied(paint, incomingPx, factor)
+            ProvenanceTracker.isKnownApplied(paint, incomingPx, factor)
         )
     }
 }

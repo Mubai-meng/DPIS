@@ -3,8 +3,8 @@ package com.dpis.module.runtime.window
 import android.graphics.Rect
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.runtime.ProcessScopedInstallGate
+import com.dpis.module.runtime.hooks.HookBackend
 import com.dpis.module.runtime.probe.CallerTrace
-import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,7 +38,7 @@ object WindowManagerProbeHookInstaller {
 
     @JvmStatic
     @Throws(ReflectiveOperationException::class)
-    fun install(xposed: XposedInterface, packageName: String?) {
+    fun install(xposed: HookBackend, packageName: String?) {
         if (ProcessScopedInstallGate.isInstalledForCurrentProcess(installedPid)) return
         synchronized(this) {
             if (ProcessScopedInstallGate.isInstalledForCurrentProcess(installedPid)) return
@@ -97,14 +97,14 @@ object WindowManagerProbeHookInstaller {
     }
 
     private fun hookProbeMethod(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         windowManagerClass: Class<*>,
         methodName: String
     ) {
         val method: Method = windowManagerClass.getMethod(methodName)
         try {
             xposed.hook(method)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE)
                 .intercept { chain ->
                     val result = chain.proceed()
                     logProbe(methodName, result)

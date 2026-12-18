@@ -2,6 +2,12 @@ package com.dpis.module.diagnostics
 
 import java.util.LinkedHashMap
 
+internal enum class ProcessPerformanceOutcome {
+    APPLIED,
+    KEPT,
+    SKIPPED,
+}
+
 /**
  * Process-local aggregate for diagnostic route execution.
  *
@@ -56,14 +62,60 @@ class ProcessPerformance {
      * is not described only by its first samples.
      */
     @Synchronized
-    fun recordBodySample(route: String?, durationNs: Long, stride: Int) {
+    fun recordBodySample(
+        route: String?,
+        durationNs: Long,
+        stride: Int,
+        path: String? = null,
+    ) {
+        recordBodySampleInternal(route, durationNs, stride, path, null, null, null)
+    }
+
+    @Synchronized
+    internal fun recordBodySampleWithOutcome(
+        route: String?,
+        durationNs: Long,
+        stride: Int,
+        path: String?,
+        outcome: ProcessPerformanceOutcome,
+        reason: String? = null,
+        outcomePath: String? = null,
+    ) {
+        recordBodySampleInternal(route, durationNs, stride, path, outcome, reason, outcomePath)
+    }
+
+    private fun recordBodySampleInternal(
+        route: String?,
+        durationNs: Long,
+        stride: Int,
+        path: String?,
+        outcome: ProcessPerformanceOutcome?,
+        reason: String?,
+        outcomePath: String?,
+    ) {
         val stats = stats(route)
         stats.calls++
+        if (!path.isNullOrBlank()) {
+            stats.pathCounts.merge(path, 1L) { current, added -> current + added }
+        }
         stats.sampleStride = stride
         val micros = durationMicros(durationNs)
         stats.maxUs = maxOf(stats.maxUs, micros)
         if (stride <= 1 || stats.calls % stride == 0L) {
             rememberSample(stats, micros)
+        }
+        when (outcome) {
+            ProcessPerformanceOutcome.APPLIED -> stats.applied++
+            ProcessPerformanceOutcome.KEPT -> stats.kept++
+            ProcessPerformanceOutcome.SKIPPED -> {
+                stats.skipped++
+                val reasonKey = reason?.takeIf { it.isNotBlank() } ?: "unspecified"
+                stats.skipReasons.merge(reasonKey, 1L) { current, added -> current + added }
+            }
+            null -> Unit
+        }
+        if (!outcomePath.isNullOrBlank()) {
+            stats.pathCounts.merge(outcomePath, 1L) { current, added -> current + added }
         }
     }
 
@@ -89,6 +141,7 @@ class ProcessPerformance {
                 samples = ArrayList(stats.samples),
                 maxUs = stats.maxUs,
                 sampleStride = stats.sampleStride,
+                pathCounts = LinkedHashMap(stats.pathCounts),
             )
         }
         return copy
@@ -108,7 +161,10 @@ class ProcessPerformance {
         samples: List<Long>,
         @JvmField val maxUs: Long,
         @JvmField val sampleStride: Int,
+        pathCounts: Map<String, Long>,
     ) {
+        @JvmField
+        val pathCounts: Map<String, Long> = LinkedHashMap(pathCounts)
         @JvmField
         val measuredCalls: Long
 
@@ -149,6 +205,7 @@ class ProcessPerformance {
         val samples = ArrayList<Long>()
         var maxUs = 0L
         var sampleStride = 0
+        val pathCounts = LinkedHashMap<String, Long>()
     }
 
     private companion object {

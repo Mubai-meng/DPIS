@@ -1,13 +1,10 @@
-package com.dpis.module
+package com.dpis.module.appconfig.editor
 
 import com.dpis.module.appconfig.AppConfigProcessAction
 import com.dpis.module.appconfig.AppConfigSaveHandler
-import com.dpis.module.appconfig.editor.AppConfigEditorChip
-import com.dpis.module.appconfig.editor.ComposeAppEditorSaveWorkflow
-import com.dpis.module.appconfig.editor.EditorDraft
 import com.dpis.module.applist.AppListFilterState
 import com.dpis.module.applist.AppListItem
-import com.dpis.module.fonts.FontApplyMode
+import com.dpis.module.fonts.runtime.FontApplyMode
 import com.dpis.module.templates.TemplateConfigValue
 import com.dpis.module.templates.TemplateConfigValueAdapters
 import com.dpis.module.viewport.ViewportApplyMode
@@ -22,7 +19,6 @@ import org.junit.Test
 import com.dpis.module.ui.ConfigEditorDestination
 import com.dpis.module.ui.MainUiState
 import com.dpis.module.ui.MainViewModel
-import com.dpis.module.appconfig.editor.ComposeAppEditorController
 
 class ComposeAppEditorControllerTest {
     @Test
@@ -223,6 +219,27 @@ class ComposeAppEditorControllerTest {
     }
 
     @Test
+    fun delayedRuntimeSyncFailureWarnsForTheSavedAppAndKeepsTheSavedBaseline() {
+        val viewModel = MainViewModel(emptyState())
+        val host = RecordingHost()
+        val controller = controller(viewModel, host)
+        controller.open(ITEM)
+        val edited = editorDraft(ITEM.packageName, "125")
+        controller.updateDraft(edited)
+        controller.createState()!!.actions.save()
+
+        assertEquals("125", viewModel.editorSession!!.persistedBaseline.fontInput)
+        assertTrue(viewModel.isEditingSaveFeedback)
+        assertTrue(host.syncWarnings.isEmpty())
+
+        host.syncCompletion!!.invoke(false)
+
+        assertEquals(listOf(ITEM.packageName), host.syncWarnings)
+        assertEquals(edited.fontInput, viewModel.editorSession!!.persistedBaseline.fontInput)
+        assertTrue(viewModel.isEditingSaveFeedback)
+    }
+
+    @Test
     fun markSavedNoOpsWhenThereIsNoSession() {
         val viewModel = MainViewModel(emptyState())
         val controller = controller(viewModel, RecordingHost())
@@ -254,7 +271,16 @@ class ComposeAppEditorControllerTest {
                     draft: EditorDraft,
                 ) = result
                 override fun showMessage(messageResId: Int) = Unit
-                override fun afterSuccessfulSave(item: AppListItem, draft: EditorDraft) = Unit
+                override fun showRuntimeSyncFailure(item: AppListItem) {
+                    host.syncWarnings += item.packageName
+                }
+                override fun afterSuccessfulSave(
+                    item: AppListItem,
+                    draft: EditorDraft,
+                    onRuntimeSyncComplete: (Boolean) -> Unit,
+                ) {
+                    host.syncCompletion = onRuntimeSyncComplete
+                }
             },
         ),
     )
@@ -272,6 +298,8 @@ class ComposeAppEditorControllerTest {
         var processAction: AppConfigProcessAction? = null
         var diagnosticDraft: EditorDraft? = null
         var saveSucceeds = true
+        var syncCompletion: ((Boolean) -> Unit)? = null
+        val syncWarnings = mutableListOf<String>()
         val delayed = mutableListOf<Runnable>()
 
         override fun resolveEditorItem(packageName: String) = item?.takeIf { it.packageName == packageName }

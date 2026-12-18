@@ -1,25 +1,44 @@
 package com.dpis.module.diagnostics
 
 import com.dpis.module.diagnostics.device.RuntimeTransport
-import com.dpis.module.fonts.FontApplyMode
+import com.dpis.module.fonts.runtime.FontApplyMode
 import com.dpis.module.root.RootAppProcessLauncher.ShellResult
 import com.dpis.module.viewport.ViewportApplyMode
 import com.dpis.module.viewport.ViewportTargetSpec
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeHotPathEventsTest {
+    @Before
+    fun setUp() = resetDiagnosticSession()
+
     @After
-    fun tearDown() {
-        RuntimeBridgeEvents.flushForTest()
+    fun tearDown() = resetDiagnosticSession()
+
+    private fun resetDiagnosticSession() {
         RuntimeEvents.cancel()
-        RuntimeHotPathEvents.resetForTest()
+        RuntimeTransport.cancel { _ -> ShellResult(0, "") }
+        flushDiagnosticDelivery()
         RuntimeBridgeEvents.setBridgeSink(null)
-        RuntimeTransport.cancel { _ ->
-            ShellResult(0, "")
+        RuntimeHotPathEvents.resetForTest()
+    }
+
+    private fun flushDiagnosticDelivery() {
+        // The transport writer can also emit bridge diagnostics.
+        RuntimeTransport.flushForTest()
+        RuntimeBridgeEvents.flushForTest()
+    }
+
+    private fun captureBridgeLines(): () -> List<String> {
+        val lines = ArrayList<String>()
+        RuntimeBridgeEvents.setBridgeSink { line -> synchronized(lines) { lines.add(line) } }
+        return {
+            flushDiagnosticDelivery()
+            synchronized(lines) { lines.toList() }
         }
     }
 
@@ -100,6 +119,24 @@ class RuntimeHotPathEventsTest {
                         event.contains("resources_read_configuration_override")
             },
         )
+    }
+
+    @Test
+    fun preservesSystemServerPlaneForCallbackEvidence() {
+        RuntimeEvents.start("com.example.app", request())
+
+        RuntimeHotPathEvents.event(
+            "com.example.app",
+            "system_server",
+            "system_server_callback",
+            "mutation_attempt",
+            "entry=config-dispatch, objects=configuration=0x1",
+            "system_server",
+        )
+        RuntimeBridgeEvents.flushForTest()
+
+        val events = RuntimeEvents.snapshotForTest()
+        assertTrue(events.any { event -> event.contains("plane=system_server") })
     }
 
     @Test
@@ -220,10 +257,7 @@ class RuntimeHotPathEventsTest {
 
     @Test
     fun emitsHotPathAndPerformanceToRegisteredBridgeSink() {
-        val bridgeLines = ArrayList<String>()
-        RuntimeBridgeEvents.setBridgeSink { line ->
-            bridgeLines.add(line)
-        }
+        val bridgeSnapshot = captureBridgeLines()
         RuntimeTransport.start(
             "com.example.app",
             RuntimeTransport.ShellRunner { ShellResult(0, "") },
@@ -239,12 +273,15 @@ class RuntimeHotPathEventsTest {
             "paint_fallback",
             "paint=android.graphics.Paint, in=10.0, out=12.0",
         )
-        RuntimeBridgeEvents.flushForTest()
+        val bridgeLines = bridgeSnapshot()
 
         assertTrue(
             bridgeLines.any { line ->
                 line.contains("DPIS DPIS_DIAG_HOTPATH") &&
-                        line.contains("routeName=paint_fallback")
+                        line.contains("routeName=paint_fallback") &&
+                        line.contains("sessionId=") &&
+                        line.contains("correlationId=") &&
+                        line.contains("plane=app-process")
             },
         )
         assertTrue(
@@ -270,12 +307,9 @@ class RuntimeHotPathEventsTest {
             "source=getRealMetrics, widthPx=1080->1080, heightPx=2376->2376, densityDpi=480->369",
         )
 
-        val bridgeLines = ArrayList<String>()
-        RuntimeBridgeEvents.setBridgeSink { line ->
-            bridgeLines.add(line)
-        }
-        RuntimeBridgeEvents.flushForTest()
-        assertTrue(bridgeLines.isEmpty())
+        val bridgeSnapshot = captureBridgeLines()
+        val beforeCapture = bridgeSnapshot()
+        assertTrue("Unexpected bridge delivery before capture: $beforeCapture", beforeCapture.isEmpty())
         assertEquals(
             1L,
             RuntimeHotPathEvents.performanceSnapshotForTest()["display_metrics_override"]!!.applied,
@@ -289,9 +323,8 @@ class RuntimeHotPathEventsTest {
             "app.getmoshi.android",
             "app.getmoshi.android",
         )
-        RuntimeBridgeEvents.flushForTest()
 
-        val appliedLines = bridgeLines.filter { line ->
+        val appliedLines = bridgeSnapshot().filter { line ->
             line.contains("routeName=display_metrics_override") &&
                     line.contains("stage=applied") &&
                     line.contains("densityDpi=480->369") &&
@@ -322,6 +355,141 @@ class RuntimeHotPathEventsTest {
         )
 
         assertFalse(RuntimeTransport.isCaptureActive)
+    }
+
+    @Test
+    fun countRouteOnceCountsEveryOccurrenceButLogsOnlyTheFirstPerKey() {
+        RuntimeTransport.start(
+            "com.example.app",
+            RuntimeTransport.ShellRunner { ShellResult(0, "") },
+        )
+
+        repeat(5) {
+            RuntimeHotPathEvents.countRouteOnce(
+                "font.metrics.write",
+                "480->486",
+                "com.example.app|abc123|from=486/3.0375/3.0375,to=480/3.0/4.17",
+                "package=com.example.app, scope=abc123, from=486/3.0375/3.0375,to=480/3.0/4.17",
+            )
+        }
+        RuntimeHotPathEvents.countRouteOnce(
+            "font.metrics.write",
+            "480->486",
+            "com.example.app|abc123|from=480/3.0/4.17,to=480/3.0/4.17",
+            "package=com.example.app, scope=abc123, from=480/3.0/4.17,to=480/3.0/4.17",
+        )
+
+        assertEquals(
+            6L,
+            RuntimeHotPathEvents.counterSnapshot()["font.metrics.write/480->486"],
+        )
+    }
+
+    @Test
+    fun countRouteOnceStaysInvisibleWhenCaptureIsInactive() {
+        RuntimeHotPathEvents.countRouteOnce(
+            "font.metrics.write",
+            "480->486",
+            "com.example.app|abc123|from=486/3.0375/3.0375,to=480/3.0/4.17",
+            "package=com.example.app, scope=abc123",
+        )
+
+        assertTrue(RuntimeHotPathEvents.counterSnapshot().isEmpty())
+    }
+
+    @Test
+    fun countRouteOnceRelogsTheSameKeyAfterResetForTest() {
+        RuntimeTransport.start(
+            "com.example.app",
+            RuntimeTransport.ShellRunner { ShellResult(0, "") },
+        )
+        RuntimeHotPathEvents.countRouteOnce(
+            "font.metrics.write",
+            "480->486",
+            "key-a",
+            "package=com.example.app",
+        )
+
+        RuntimeHotPathEvents.resetForHotReload()
+        RuntimeHotPathEvents.countRouteOnce(
+            "font.metrics.write",
+            "480->486",
+            "key-a",
+            "package=com.example.app",
+        )
+
+        assertEquals(1L, RuntimeHotPathEvents.counterSnapshot()["font.metrics.write/480->486"])
+    }
+
+    @Test
+    fun firstRouteCounterDeltaStartsBeforeItsFirstIncrement() {
+        val bridgeSnapshot = captureBridgeLines()
+        RuntimeTransport.start(
+            "com.example.app",
+            RuntimeTransport.ShellRunner { ShellResult(0, "") },
+        )
+
+        RuntimeHotPathEvents.countRoute("resources_impl.replay", "incoming|420|480")
+        RuntimeHotPathEvents.recordBodySample(
+            "com.example.app",
+            "resources_impl.replay",
+            1_000L,
+            "rewrite_required",
+        )
+
+        val aggregate = bridgeSnapshot().single { it.contains("DPIS_DIAG_PERF") }
+        assertTrue(aggregate.contains("resources_impl.replay/incoming%7C420%7C480:1"))
+        assertTrue(
+            aggregate.contains("delta/counter/resources_impl.replay/incoming%7C420%7C480:1"),
+        )
+        assertTrue(aggregate.contains("delta/route/resources_impl.replay/calls:1"))
+    }
+
+    @Test
+    fun bodyOutcomeSamplesAggregateChangeNoOpAndSkipWithoutTimelineRecords() {
+        val bridgeSnapshot = captureBridgeLines()
+        RuntimeTransport.start(
+            "com.example.app",
+            RuntimeTransport.ShellRunner { ShellResult(0, "") },
+        )
+
+        RuntimeHotPathEvents.recordBodySampleWithOutcome(
+            "com.example.app",
+            "font.resources.metrics.apply",
+            10_000L,
+            "write_attempt",
+            ProcessPerformanceOutcome.APPLIED,
+            outcomePath = "changed",
+        )
+        RuntimeHotPathEvents.recordBodySampleWithOutcome(
+            "com.example.app",
+            "font.resources.metrics.apply",
+            8_000L,
+            "write_attempt",
+            ProcessPerformanceOutcome.KEPT,
+            outcomePath = "same_value_noop",
+        )
+        RuntimeHotPathEvents.recordBodySampleWithOutcome(
+            "com.example.app",
+            "font.resources.metrics.apply",
+            5_000L,
+            "skip_font_off",
+            ProcessPerformanceOutcome.SKIPPED,
+            reason = "font_off",
+        )
+
+        val route = RuntimeHotPathEvents.performanceSnapshotForTest()["font.resources.metrics.apply"]!!
+        assertEquals(3L, route.calls)
+        assertEquals(1L, route.applied)
+        assertEquals(1L, route.kept)
+        assertEquals(1L, route.skipped)
+        assertEquals(1L, route.skipReasons["font_off"])
+        assertEquals(2L, route.pathCounts["write_attempt"])
+        assertEquals(1L, route.pathCounts["changed"])
+        assertEquals(1L, route.pathCounts["same_value_noop"])
+        assertEquals(1L, route.pathCounts["skip_font_off"])
+        assertTrue(RuntimeEvents.snapshotForTest().isEmpty())
+        assertTrue(bridgeSnapshot().any { it.contains("p50Us=unknown") && it.contains("measuredCalls=0") })
     }
 
     private fun request(): Coordinator.Request {

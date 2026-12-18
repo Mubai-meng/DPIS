@@ -1,26 +1,40 @@
 package com.dpis.module.diagnostics
 
+import com.dpis.module.BuildConfig
 import com.dpis.module.appconfig.AppConfigInput
+import com.dpis.module.diagnostics.LsposedTimelineParser.sortTimelineEvents
 import com.dpis.module.diagnostics.device.TransportSelfTest
 import com.dpis.module.root.RootAccessProbe
+import com.dpis.module.viewport.EffectiveModeResolver
 import com.dpis.module.viewport.ViewportTargetSpec
-import java.util.LinkedHashMap
 
 internal object DiagnosticReportText {
-    fun build(result: Coordinator.Result?, runtimeEvents: List<String>?): String {
+    private val VIEWPORT_AUDIT_VIOLATIONS = setOf(
+        "COMPOUNDED_PROJECTION",
+        "MISSING_PROJECTION",
+        "OWNER_CONFLICT",
+        "SCOPE_MISMATCH",
+        "SHADOW_MISMATCH",
+    )
+
+    fun build(
+        result: Coordinator.Result?,
+        runtimeEvents: List<String>?,
+        performanceEvidence: PerformanceEvidence,
+    ): String {
         if (result?.request == null) {
             return ""
         }
         val builder = StringBuilder()
         appendManifest(builder, result)
-        appendAppConfig(builder, result.request)
+        appendAppConfig(builder, result)
         appendDiagnosticPlan(builder, result.request)
         val runtimeStats = RuntimeStats.from(runtimeEvents)
-        appendRuntimeSummary(builder, runtimeStats)
+        appendRuntimeSummary(builder, runtimeStats, result)
         appendRuntimeDensity(builder, runtimeStats)
         appendRuntimeAnomalies(builder, runtimeStats)
         appendWechatDpiEvidence(builder, result.request, runtimeEvents)
-        appendPerformanceSummary(builder, result.performanceSnapshot, runtimeEvents)
+        appendPerformanceSummary(builder, result, performanceEvidence)
         appendPerfettoSummary(builder, result)
         appendRuntimeTimeline(builder, runtimeEvents)
         appendRuntimeSelfTest(builder, runtimeEvents)
@@ -39,6 +53,14 @@ internal object DiagnosticReportText {
         builder.append("versionName: ")
             .append(DiagnosticTextFormat.valueOrUnknown(result.request.versionName))
             .append('\n')
+        builder.append("dpisBuildId: ").append(BuildConfig.DPIS_BUILD_ID).append('\n')
+        builder.append("dpisVersionName: ").append(BuildConfig.VERSION_NAME).append('\n')
+        builder.append("dpisVersionCode: ").append(BuildConfig.VERSION_CODE).append('\n')
+        builder.append("dpisBuildNumber: ").append(BuildConfig.DPIS_BUILD_NUMBER).append('\n')
+        builder.append("dpisBuildTime: ").append(BuildConfig.DPIS_BUILD_TIME).append('\n')
+        builder.append("dpisGitCommit: ").append(BuildConfig.DPIS_GIT_COMMIT).append('\n')
+        builder.append("dpisGitDirty: ").append(BuildConfig.DPIS_GIT_DIRTY).append('\n')
+        builder.append("dpisVariant: ").append(BuildConfig.DPIS_BUILD_VARIANT).append('\n')
         builder.append("startedAt: ")
             .append(DiagnosticTextFormat.displayTime(result.startedAtMillis))
             .append('\n')
@@ -52,7 +74,8 @@ internal object DiagnosticReportText {
         builder.append("systemHooksEnabled: ").append(result.systemHooksEnabled).append("\n\n")
     }
 
-    private fun appendAppConfig(builder: StringBuilder, request: Coordinator.Request) {
+    private fun appendAppConfig(builder: StringBuilder, result: Coordinator.Result) {
+        val request = result.request
         builder.append("[app-config]\n")
         builder.append("scopeKnown: ").append(request.scopeKnown).append('\n')
         builder.append("inScope: ").append(request.inScope).append('\n')
@@ -61,7 +84,32 @@ internal object DiagnosticReportText {
             .append(request.previewFromGlobalPrefill)
             .append('\n')
         builder.append("viewport: ").append(formatViewport(request)).append('\n')
+        builder.append("configExpectedViewportMode: ")
+            .append(
+                result.resolvedViewportMode
+                    ?: EffectiveModeResolver.resolveViewportMode(
+                        request.viewportApplyMode,
+                        result.systemHooksEnabled,
+                    ),
+            )
+            .append('\n')
         builder.append("font: ").append(formatFont(request)).append('\n')
+        builder.append("hookPlanBasis: config-derived/expected; target-process selection is in timeline.tsv\n")
+        builder.append("configExpectedViewportHandlingEnabled: ")
+            .append(result.viewportHandlingEnabled)
+            .append('\n')
+        builder.append("configExpectedFontHandlingEnabled: ")
+            .append(result.fontHandlingEnabled)
+            .append('\n')
+        builder.append("configExpectedResourcesImplRouteEnabled: ")
+            .append(result.resourcesImplRouteEnabled)
+            .append('\n')
+        builder.append("configExpectedResourcesReadRouteEnabled: ")
+            .append(result.resourcesReadRouteEnabled)
+            .append('\n')
+        builder.append("notificationPermissionGranted: ")
+            .append(result.notificationPermissionGranted)
+            .append('\n')
         builder.append("typefaceId: ")
             .append(DiagnosticTextFormat.valueOrDefault(request.typefaceId, "default"))
             .append('\n')
@@ -123,14 +171,45 @@ internal object DiagnosticReportText {
         builder.append('\n')
     }
 
-    private fun appendRuntimeSummary(builder: StringBuilder, stats: RuntimeStats?) {
+    private fun appendRuntimeSummary(
+        builder: StringBuilder,
+        stats: RuntimeStats?,
+        result: Coordinator.Result,
+    ) {
         builder.append("[runtime-summary]\n")
+        builder.append("configExpectedViewportHandlingEnabled: ")
+            .append(result.viewportHandlingEnabled)
+            .append('\n')
+        builder.append("configExpectedFontHandlingEnabled: ")
+            .append(result.fontHandlingEnabled)
+            .append('\n')
+        builder.append("configExpectedResourcesImplRouteEnabled: ")
+            .append(result.resourcesImplRouteEnabled)
+            .append('\n')
+        builder.append("configExpectedResourcesReadRouteEnabled: ")
+            .append(result.resourcesReadRouteEnabled)
+            .append('\n')
+        val probeHooksEnabledConfigured = result.probeHooksEnabled
+        val probeStageEvents = stats?.stageCounts?.get("probe") ?: 0
+        builder.append("probeHooksEnabledConfigured: ")
+            .append(probeHooksEnabledConfigured)
+            .append('\n')
+        builder.append("probeStageEventsObserved: ")
+            .append(probeStageEvents > 0)
+            .append('\n')
+        builder.append("probeStageEvents: ")
+            .append(probeStageEvents)
+            .append('\n')
+        builder.append("probeStageEventScope: captured timeline entries with stage=probe; event evidence is not config or install-state readback\n")
+        builder.append("timelineEvents: ").append(stats?.timelineEventCount ?: 0).append('\n')
+        builder.append("timelineTsvDataRows: ")
+            .append(stats?.timelineTsvDataRowCount ?: 0)
+            .append('\n')
+        builder.append("timelineEventScope: full captured session event list; timeline.tsv excludes entries without source and stage\n")
         if (stats == null || stats.timelineEventCount == 0) {
-            builder.append("timelineEvents: 0\n")
             builder.append("runtimeEvents: 0\n\n")
             return
         }
-        builder.append("timelineEvents: ").append(stats.timelineEventCount).append('\n')
         builder.append("runtimeEvents: ").append(stats.runtimeEventCount).append('\n')
         builder.append("firstEvent: ")
             .append(
@@ -216,6 +295,16 @@ internal object DiagnosticReportText {
             }
             wroteLine = true
         }
+        if (stats.viewportAuditCountersByProcess.isNotEmpty()) {
+            builder.append("viewportAuditCounters: ")
+                .append(joinViewportAuditCounters(stats.viewportAuditCountersByProcess))
+                .append('\n')
+            val violations = viewportAuditViolations(stats.viewportAuditCountersByProcess)
+            builder.append("viewportAuditViolations: ")
+                .append(if (violations.isEmpty()) "none" else joinViewportAuditCounters(violations))
+                .append('\n')
+            wroteLine = true
+        }
         if (!wroteLine) {
             builder.append("none observed\n")
         }
@@ -270,45 +359,56 @@ internal object DiagnosticReportText {
 
     private fun appendPerformanceSummary(
         builder: StringBuilder,
-        snapshot: PerformanceSnapshot?,
-        runtimeEvents: List<String>?,
+        result: Coordinator.Result,
+        evidence: PerformanceEvidence,
     ) {
         builder.append("[performance-summary]\n")
-        var processSummaries = ProcessPerformanceParser.parse(runtimeEvents)
-        if (processSummaries.isNotEmpty()) {
-            builder.append("source: target-process-lsposed-aggregate\n")
-            appendProcessPerformanceSummaries(builder, processSummaries)
-            builder.append('\n')
-            return
+        builder.append("window: counter=")
+            .append(result.requestedPerfettoDurationMs)
+            .append("ms, aggregate=session=")
+            .append(result.durationMs)
+            .append("ms\n")
+        builder.append("counterScope: process-local counters are collected while diagnostic transport is active; target-process counters have no Perfetto deadline gate\n")
+        builder.append("routeScope: session-lifetime\n")
+        builder.append("processCoverage: process-local aggregates only; timeline events may exist without an aggregate; absent rows are unknown, not zero\n")
+        builder.append("checkpointScope: monotonic System.nanoTime; first window starts at first process observation; publish interval is at least 500ms and waits for a callback\n")
+        builder.append("aggregateSemantics: route values use each process's latest aggregate; delta counters accumulate emitted checkpoints; process cutoffs may differ\n")
+        builder.append("countSemantics: route pathCounts and checkpoint counters are distinct populations and need not match\n")
+        builder.append("counterIdentity: font.metrics.write/<from>_to_<to> records originalDensityDpi to targetDensityDpi from FontMetricsRead; no metrics field is identified\n")
+        builder.append("routeCounterGapAttribution: unknown; no event correlation joins transition counters to route pathCounts\n")
+        builder.append("mutationFieldScope: field labels describe mutation domains; measured before/after Configuration values identify changed fields\n")
+        val uiSnapshot = when (evidence) {
+            is PerformanceEvidence.TargetProcesses -> {
+                builder.append("source: ").append(evidence.source).append('\n')
+                if (evidence.fromMutationLogs) {
+                    builder.append(
+                        "note: aggregate transport missing; counts are derived from LSPosed " +
+                                "mutation_applied events and do not include latency percentiles.\n",
+                    )
+                }
+                appendProcessPerformanceSummaries(builder, evidence.summaries)
+                builder.append('\n')
+                return
+            }
+            PerformanceEvidence.Unavailable -> {
+                builder.append("entries: 0\n\n")
+                return
+            }
+            is PerformanceEvidence.UiSnapshot -> evidence
         }
-        processSummaries = ProcessPerformanceParser.parseMutationAppliedFallback(runtimeEvents)
-        if (processSummaries.isNotEmpty()) {
-            builder.append("source: target-process-log-fallback\n")
-            builder.append(
-                "note: aggregate transport missing; counts are derived from LSPosed " +
-                        "mutation_applied events and do not include latency percentiles.\n",
-            )
-            appendProcessPerformanceSummaries(builder, processSummaries)
-            builder.append('\n')
-            return
-        }
-        if (snapshot == null || snapshot.entries().isEmpty()) {
-            builder.append("entries: 0\n\n")
-            return
-        }
-        builder.append("source: ui-process-fallback\n")
-        builder.append("entries: ").append(snapshot.entries().size).append('\n')
-        for (entry in snapshot.entries()) {
+        builder.append("source: ").append(uiSnapshot.source).append('\n')
+        builder.append("entries: ").append(uiSnapshot.entries.size).append('\n')
+        for (entry in uiSnapshot.entries) {
             builder.append("route: ").append(entry.route).append('\n')
             builder.append("calls: ").append(entry.calls).append('\n')
             builder.append("applied: ").append(entry.applied).append('\n')
             builder.append("skipped: ").append(entry.skipped).append('\n')
             builder.append("kept: ").append(entry.kept).append('\n')
             builder.append("measuredCalls: ").append(entry.measuredCalls).append('\n')
-            builder.append("p50Us: ").append(entry.p50Us).append('\n')
-            builder.append("p95Us: ").append(entry.p95Us).append('\n')
-            builder.append("p99Us: ").append(entry.p99Us).append('\n')
-            builder.append("maxUs: ").append(entry.maxUs).append('\n')
+            builder.append("p50Us: ").append(if (entry.measuredCalls > 0) entry.p50Us else "unknown").append('\n')
+            builder.append("p95Us: ").append(if (entry.measuredCalls > 0) entry.p95Us else "unknown").append('\n')
+            builder.append("p99Us: ").append(if (entry.measuredCalls > 0) entry.p99Us else "unknown").append('\n')
+            builder.append("maxUs: ").append(if (entry.measuredCalls > 0) entry.maxUs else "unknown").append('\n')
             if (entry.skipReasons.isNotEmpty()) {
                 builder.append("skipReasons: ")
                     .append(joinCounts(entry.skipReasons))
@@ -349,11 +449,30 @@ internal object DiagnosticReportText {
                 if (route.sampleStride > 1) {
                     builder.append(",sampleStride=").append(route.sampleStride)
                 }
-                builder.append(",p50Us=").append(route.p50Us)
-                    .append(",p95Us=").append(route.p95Us)
-                    .append(",p99Us=").append(route.p99Us)
-                    .append(",maxUs=").append(route.maxUs)
-                    .append('\n')
+                val sampled = route.measuredCalls > 0
+                val maxObserved = sampled || route.sampleStride > 0
+                builder.append(",p50Us=").append(if (sampled) route.p50Us else "unknown")
+                    .append(",p95Us=").append(if (sampled) route.p95Us else "unknown")
+                    .append(",p99Us=").append(if (sampled) route.p99Us else "unknown")
+                    .append(",maxUs=").append(if (maxObserved) route.maxUs else "unknown")
+                if (route.skipReasons.isNotEmpty()) {
+                    builder.append(",skipReasons=").append(joinCounts(route.skipReasons))
+                } else if (route.skipped > 0L) {
+                    builder.append(",skipReasons=unknown")
+                }
+                if (route.pathCounts.isNotEmpty()) {
+                    builder.append(",pathCounts=")
+                        .append(route.pathCounts.entries.joinToString("|") { entry ->
+                            entry.key + ":" + entry.value
+                        })
+                } else {
+                    builder.append(",pathCounts=unknown")
+                }
+                builder.append('\n')
+            }
+            for (counter in process.counters.entries) {
+                builder.append("counter: ").append(counter.key)
+                    .append('=').append(counter.value).append('\n')
             }
         }
     }
@@ -371,8 +490,17 @@ internal object DiagnosticReportText {
         val exported = result != null && result.perfettoTraceBytes.isNotEmpty()
         builder.append("exported: ").append(exported).append('\n')
         if (available) {
-            builder.append("sizeBytes: ").append(result!!.perfettoSizeBytes).append('\n')
+            builder.append("sizeBytes: ").append(result.perfettoSizeBytes).append('\n')
             builder.append("truncated: ").append(result.perfettoTruncated).append('\n')
+            builder.append("requestedDurationMs: ")
+                .append(result.requestedPerfettoDurationMs)
+                .append('\n')
+            builder.append("traceDurationMs: ")
+                .append(result.traceDurationMs)
+                .append('\n')
+            builder.append("sessionDurationMs: ")
+                .append(result.durationMs)
+                .append('\n')
         }
         val note = if (result != null && result.perfettoNote.isNotBlank()) {
             result.perfettoNote
@@ -382,6 +510,26 @@ internal object DiagnosticReportText {
             "trace unavailable"
         }
         builder.append("note: ").append(note).append("\n\n")
+    }
+
+    private fun joinViewportAuditCounters(
+        countersByProcess: Map<String, Map<String, Long>>,
+    ): String {
+        return countersByProcess.entries
+            .sortedBy { it.key }
+            .joinToString("; ") { (process, counters) ->
+                process + "{" + joinCounts(counters.toSortedMap()) + "}"
+            }
+    }
+
+    private fun viewportAuditViolations(
+        countersByProcess: Map<String, Map<String, Long>>,
+    ): Map<String, Map<String, Long>> {
+        return countersByProcess.mapValues { (_, counters) ->
+            counters.filter { (kind, count) ->
+                kind in VIEWPORT_AUDIT_VIOLATIONS && count > 0L
+            }
+        }.filterValues { it.isNotEmpty() }
     }
 
     private fun joinCounts(counts: Map<String, Long>): String {
@@ -459,6 +607,7 @@ internal object DiagnosticReportText {
 
     private class RuntimeStats(
         val timelineEventCount: Int,
+        val timelineTsvDataRowCount: Int,
         val runtimeEventCount: Int,
         val firstEventTime: String,
         val lastEventTime: String,
@@ -473,6 +622,7 @@ internal object DiagnosticReportText {
         val peakSecondCount: Int,
         val maxDurationMs: Long,
         val maxDurationEvent: String,
+        val viewportAuditCountersByProcess: Map<String, Map<String, Long>>,
     ) {
         fun sortedSecondBuckets(): List<Map.Entry<String, Int>> {
             val ordered = ArrayList(secondBuckets.entries)
@@ -498,7 +648,15 @@ internal object DiagnosticReportText {
                 var peakSecondCount = 0
                 var maxDurationMs = -1L
                 var maxDurationEvent = ""
-                for (event in events.orEmpty()) {
+                val orderedEvents = ArrayList<String?>(events.orEmpty())
+                sortTimelineEvents(orderedEvents)
+                val viewportAuditCountersByProcess = LinkedHashMap<String, MutableMap<String, Long>>()
+                var timelineTsvDataRowCount = 0
+                for (nullableEvent in orderedEvents) {
+                    val event = nullableEvent ?: continue
+                    if (StructuredEvidenceExporter.isStructuredTimelineEvent(event)) {
+                        timelineTsvDataRowCount++
+                    }
                     val prefix = timePrefix(event)
                     if (firstEventTime.isEmpty() && prefix.isNotEmpty()) {
                         firstEventTime = prefix
@@ -543,6 +701,7 @@ internal object DiagnosticReportText {
                             sampleAnomalies.add(event)
                         }
                     }
+                    collectViewportAuditCounters(event, viewportAuditCountersByProcess)
                     val durationMs = extractDurationMs(event)
                     if (durationMs > maxDurationMs) {
                         maxDurationMs = durationMs
@@ -550,7 +709,8 @@ internal object DiagnosticReportText {
                     }
                 }
                 return RuntimeStats(
-                    events?.size ?: 0,
+                    orderedEvents.size,
+                    timelineTsvDataRowCount,
                     runtimeEventCount,
                     firstEventTime,
                     lastEventTime,
@@ -565,7 +725,66 @@ internal object DiagnosticReportText {
                     peakSecondCount,
                     maxDurationMs,
                     maxDurationEvent,
+                    viewportAuditCountersByProcess,
                 )
+            }
+
+            private fun collectViewportAuditCounters(
+                event: String?,
+                countersByProcess: MutableMap<String, MutableMap<String, Long>>,
+            ) {
+                if (fieldValue(event, "category") != "performance" ||
+                    fieldValue(event, "stage") != "aggregate"
+                ) {
+                    return
+                }
+                val message = messageValue(event)
+                val counterText = delimitedField(message, "counters")
+                if (counterText.isBlank()) {
+                    return
+                }
+                val process = delimitedField(message, "process").ifBlank { "unknown" }
+                val pid = delimitedField(message, "pid").ifBlank { "unknown" }
+                val processKey = process + "|pid=" + pid
+                val counters = countersByProcess.getOrPut(processKey) { LinkedHashMap() }
+                for (entry in counterText.split('|')) {
+                    val separator = entry.lastIndexOf(':')
+                    if (separator <= 0) {
+                        continue
+                    }
+                    val key = entry.substring(0, separator)
+                    if (!key.startsWith("viewport_audit/")) {
+                        continue
+                    }
+                    val count = entry.substring(separator + 1).toLongOrNull() ?: continue
+                    counters[key.removePrefix("viewport_audit/")] = count
+                }
+            }
+
+            private fun messageValue(event: String?): String {
+                if (event.isNullOrBlank()) {
+                    return ""
+                }
+                val marker = "message="
+                val start = event.indexOf(marker)
+                return if (start >= 0) event.substring(start + marker.length).trim() else ""
+            }
+
+            private fun delimitedField(value: String, key: String): String {
+                val marker = "$key="
+                val start = value.indexOf(marker)
+                if (start < 0) {
+                    return ""
+                }
+                val valueStart = start + marker.length
+                var end = value.length
+                for (delimiter in charArrayOf(',', ';', ' ')) {
+                    val candidate = value.indexOf(delimiter, valueStart)
+                    if (candidate >= 0) {
+                        end = minOf(end, candidate)
+                    }
+                }
+                return value.substring(valueStart, end).trim()
             }
 
             private fun increment(counts: MutableMap<String, Int>, key: String?): Int {

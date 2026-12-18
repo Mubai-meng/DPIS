@@ -9,18 +9,18 @@ import com.dpis.module.BuildConfig
 import com.dpis.module.config.DpisConfigStore
 import com.dpis.module.diagnostics.DpisLog
 import com.dpis.module.diagnostics.RuntimeEvents
-import com.dpis.module.fonts.FontFace
-import com.dpis.module.fonts.FontLibraryStore
-import com.dpis.module.fonts.FontProviderTypefaceLoader
-import com.dpis.module.fonts.FontTypefaceLoader
-import com.dpis.module.fonts.PublishedFontFileResolver
-import com.dpis.module.fonts.SystemFontRegistry
+import com.dpis.module.fonts.library.file.FontFileFallbackLoader
+import com.dpis.module.fonts.library.file.ProviderTypefaceLoader
+import com.dpis.module.fonts.library.file.PublishedFontFileResolver
+import com.dpis.module.fonts.library.file.TypefaceLoader
+import com.dpis.module.fonts.library.model.Face
+import com.dpis.module.fonts.library.store.LibraryStore
+import com.dpis.module.fonts.runtime.SystemFontRegistry
 import com.dpis.module.runtime.ProcessScopedInstallGate
-import com.dpis.module.runtime.hookapi.ModernApiCapabilities
-import io.github.libxposed.api.XposedInterface
-import io.github.libxposed.api.XposedInterface.HookBuilder
-import io.github.libxposed.api.XposedInterface.Hooker
-import java.io.File
+import com.dpis.module.runtime.hooks.HookBackend
+import com.dpis.module.runtime.hooks.HookBackend.HookBuilder
+import com.dpis.module.runtime.hooks.HookBackend.Hooker
+import com.dpis.module.runtime.hooks.HookCapabilities
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Supplier
@@ -73,12 +73,12 @@ object TypefaceOverrideHookInstaller {
     @Throws(ReflectiveOperationException::class)
     @JvmStatic
     fun install(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         packageName: String,
         targetTypefaceId: String?,
         store: DpisConfigStore?,
-        fontLibraryStore: FontLibraryStore?,
-        apiCapabilities: ModernApiCapabilities
+        fontLibraryStore: LibraryStore?,
+        apiCapabilities: HookCapabilities
     ) {
         if (ProcessScopedInstallGate.isInstalledForCurrentProcess(installedPid)) {
             return
@@ -98,14 +98,14 @@ object TypefaceOverrideHookInstaller {
             val setTypeface = textViewClass.getDeclaredMethod("setTypeface", Typeface::class.java)
             apiCapabilities.applyStableHookId<HookBuilder>(
                 xposed.hook(setTypeface)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE),
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE),
                 HOOK_ID_TEXTVIEW_SET_TYPEFACE
             )
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
+                .intercept(Hooker { chain: HookBackend.Chain ->
                     if (true == INTERNAL_UPDATE.get()) {
-                        return@Hooker chain!!.proceed()
+                        return@Hooker chain.proceed()
                     }
-                    val original = chain!!.getArg(0) as Typeface?
+                    val original = chain.getArg(0) as Typeface?
                     val replacement = resolveReplacement(baseTypeface, original, null)
                     if (replacement == null) {
                         return@Hooker chain.proceed()
@@ -130,14 +130,14 @@ object TypefaceOverrideHookInstaller {
                 )
             apiCapabilities.applyStableHookId<HookBuilder>(
                 xposed.hook(setTypefaceWithStyle)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE),
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE),
                 HOOK_ID_TEXTVIEW_SET_TYPEFACE_WITH_STYLE
             )
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
+                .intercept(Hooker { chain: HookBackend.Chain ->
                     if (true == INTERNAL_UPDATE.get()) {
-                        return@Hooker chain!!.proceed()
+                        return@Hooker chain.proceed()
                     }
-                    val original = chain!!.getArg(0) as Typeface?
+                    val original = chain.getArg(0) as Typeface?
                     val style = chain.getArg(1) as Int?
                     val replacement = resolveReplacement(baseTypeface, original, style)
                     if (replacement == null) {
@@ -159,14 +159,14 @@ object TypefaceOverrideHookInstaller {
                 Paint::class.java.getDeclaredMethod("setTypeface", Typeface::class.java)
             apiCapabilities.applyStableHookId<HookBuilder>(
                 xposed.hook(paintSetTypeface)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE),
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE),
                 HOOK_ID_PAINT_SET_TYPEFACE
             )
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
+                .intercept(Hooker { chain: HookBackend.Chain ->
                     if (true == INTERNAL_UPDATE.get()) {
-                        return@Hooker chain!!.proceed()
+                        return@Hooker chain.proceed()
                     }
-                    val original = chain!!.getArg(0) as Typeface?
+                    val original = chain.getArg(0) as Typeface?
                     val replacement = resolveReplacement(baseTypeface, original, null)
                     if (replacement == null) {
                         return@Hooker chain.proceed()
@@ -219,7 +219,7 @@ object TypefaceOverrideHookInstaller {
         packageName: String,
         targetTypefaceId: String?,
         store: DpisConfigStore?,
-        fontLibraryStore: FontLibraryStore?
+        fontLibraryStore: LibraryStore?
     ): Typeface? {
         var typefaceId = targetTypefaceId
         if ((typefaceId == null || typefaceId.isBlank()) && store != null) {
@@ -250,9 +250,9 @@ object TypefaceOverrideHookInstaller {
             )
             return null
         }
-        val selectedFace = FontFace.fromLegacyId(typefaceId)
+        val selectedFace = Face.fromLegacyId(typefaceId)
         var ttcIndex = if (selectedFace != null) selectedFace.ttcIndex else 0
-        val providerTypeface = FontProviderTypefaceLoader.load(typefaceId, ttcIndex)
+        val providerTypeface = ProviderTypefaceLoader.load(typefaceId, ttcIndex)
         if (providerTypeface != null) {
             recordLoadSource(packageName, typefaceId, "provider", ttcIndex)
             logTypefaceIfChanged(
@@ -263,37 +263,16 @@ object TypefaceOverrideHookInstaller {
             )
             return providerTypeface
         }
-        if (fontLibraryStore == null) {
-            recordLoadSource(packageName, typefaceId, "provider_failed", ttcIndex)
-            logIfChanged(
-                packageName + ":provider-load-failed:" + typefaceId,
-                (LOG_PREFIX + "font provider unavailable and no fallback catalog: package="
-                        + packageName + ", typefaceId=" + typefaceId)
+        val entry = fontLibraryStore?.findById(typefaceId)
+        ttcIndex = entry?.ttcIndex ?: parseTtcIndexFromId(typefaceId)
+        val catalogFile = fontLibraryStore?.resolveFontFile(typefaceId)
+        val loaded =
+            FontFileFallbackLoader.load(
+                catalogFile,
+                PublishedFontFileResolver.candidates(typefaceId),
+                ttcIndex,
+                TypefaceLoader::load,
             )
-            return null
-        }
-        val entry = fontLibraryStore.findById(typefaceId)
-        var file: File? = null
-        if (entry != null) {
-            file = fontLibraryStore.resolveFontFile(typefaceId)
-            ttcIndex = entry.ttcIndex
-        }
-        if (file == null) {
-            file = PublishedFontFileResolver.resolve(typefaceId)
-            if (entry == null) {
-                ttcIndex = parseTtcIndexFromId(typefaceId)
-            }
-        }
-        if (file == null || !file.canRead()) {
-            recordLoadSource(packageName, typefaceId, "unreadable", ttcIndex)
-            logIfChanged(
-                packageName + ":unreadable:" + typefaceId,
-                (LOG_PREFIX + "font file unreadable: package=" + packageName
-                        + ", typefaceId=" + typefaceId)
-            )
-            return null
-        }
-        val loaded = FontTypefaceLoader.load(file, ttcIndex)
         if (loaded == null) {
             recordLoadSource(packageName, typefaceId, "load_failed", ttcIndex)
             logTypefaceIfChanged(
@@ -443,11 +422,11 @@ object TypefaceOverrideHookInstaller {
     }
 
     private fun installTextViewAttachHook(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         textViewClass: Class<*>,
         baseTypeface: Typeface?,
         packageName: String?,
-        apiCapabilities: ModernApiCapabilities
+        apiCapabilities: HookCapabilities
     ) {
         try {
             val onAttachedToWindow = findOnAttachedToWindowMethod(textViewClass)
@@ -455,11 +434,11 @@ object TypefaceOverrideHookInstaller {
             // a stale attach-time typeface route after a module hot reload.
             apiCapabilities.applyStableHookId<HookBuilder>(
                 xposed.hook(onAttachedToWindow)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE),
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE),
                 HOOK_ID_TEXTVIEW_ON_ATTACHED_TO_WINDOW
             )
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val result = chain!!.proceed()
+                .intercept(Hooker { chain: HookBackend.Chain ->
+                    val result = chain.proceed()
                     if (true == INTERNAL_UPDATE.get()) {
                         return@Hooker result
                     }
@@ -493,21 +472,21 @@ object TypefaceOverrideHookInstaller {
     }
 
     private fun installTextViewDrawHook(
-        xposed: XposedInterface,
+        xposed: HookBackend,
         textViewClass: Class<*>,
         baseTypeface: Typeface?,
         packageName: String?,
-        apiCapabilities: ModernApiCapabilities
+        apiCapabilities: HookCapabilities
     ) {
         try {
             val onDraw = textViewClass.getDeclaredMethod("onDraw", Canvas::class.java)
             apiCapabilities.applyStableHookId<HookBuilder>(
                 xposed.hook(onDraw)
-                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE),
+                    .setExceptionMode(HookBackend.ExceptionMode.PROTECTIVE),
                 HOOK_ID_TEXTVIEW_ON_DRAW
             )
-                .intercept(Hooker { chain: XposedInterface.Chain? ->
-                    val active = chain!!
+                .intercept(Hooker { chain: HookBackend.Chain ->
+                    val active = chain
                     if (true != INTERNAL_UPDATE.get()) {
                         val thisObject = active.thisObject
                         if (thisObject is TextView) {
@@ -531,7 +510,7 @@ object TypefaceOverrideHookInstaller {
                             }
                         }
                     }
-                    active.proceed()
+                    chain.proceed()
                 })
             logIfChanged(
                 packageName + ":draw-hook",
@@ -564,7 +543,7 @@ object TypefaceOverrideHookInstaller {
         }
     }
 
-    private fun bridgeLog(xposed: XposedInterface?, message: String?) {
+    private fun bridgeLog(xposed: HookBackend?, message: String?) {
         if (xposed == null || (!BuildConfig.DEBUG && !DpisLog.isLoggingEnabled())) {
             return
         }
@@ -576,7 +555,7 @@ object TypefaceOverrideHookInstaller {
     }
 
     private fun bridgeOverrideAppliedIfChanged(
-        xposed: XposedInterface?, packageName: String?, hookId: String?
+        xposed: HookBackend?, packageName: String?, hookId: String?
     ) {
         val key = packageName + ":bridge-override:" + hookId
         val message = (LOG_PREFIX + "override applied: package="

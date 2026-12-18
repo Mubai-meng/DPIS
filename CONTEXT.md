@@ -115,14 +115,14 @@ Keep token depth shallow:
 Shared chrome belongs in `ui/` under short names (`SegmentedRow`,
 `FeedbackButton`, `ModalDialog`, `SecondaryPageScaffold`). Do not nest
 `theme/contract/tokens` packages. Shared Compose files use the package that
-matches their directory under `ui/presentation/{design,dialogs,editor,interop,wear,workspace}`
+matches their directory under `ui/ui/{design,dialogs,editor,interop,wear,workspace}`
 and `ui/dialog`.
 
 Appearance work is bottom-up: lock this contract first, then shared chrome in
 `ui/`, then feature screens. Do not restyle Settings or the editor to
 "introduce" the contract. How-to for new UI is `docs/ui-guidelines.md`.
 
-## Presentation And Code Ownership
+## Feature UI And Code Ownership
 
 These rules are binding for new work and for any change that already touches
 the relevant host. See `docs/architecture-ownership.md` for the expanded
@@ -138,21 +138,20 @@ rules and remaining migration slices.
    long I/O. Durable work lives in a coordinator, presenter, store, or
    ViewModel that the screen already uses.
 3. Split policy from host. JVM-testable rules (filter, sort, restore
-   normalization, prompt decisions, byte formatting) stay outside
-   `presentation/`, `ui/`, `runtime/`, and flavor trees, and ship with a
-   behavior test. Android dialog, Activity, binder, and installer glue goes
-   under the feature `presentation/` directory so coverage exclusions follow
-   the directory contract. Do not add one-off Sonar file exclusions.
+   normalization, prompt decisions, byte formatting) stay outside `ui/`,
+   `runtime/`, and flavor trees, and ship with a behavior test. Feature UI
+   hosts and screen glue belong under the owning feature's `ui/` package;
+   runtime installers stay with their runtime owner. Do not add one-off Sonar
+   file exclusions.
 4. One UI toolkit. New screens, dialogs, sheets, list rows, and controls are
    Compose. Do not add XML View binders. Convert a Java host in the same
    change when this task already materially edits it, unless reflection, JNI,
    a flavor Xposed entry, or an externally observed JVM signature makes that
    unsafe.
-5. `ui/` is shell, appearance, scaffold, and shared chrome only. Feature screens
-   belong in the feature package (`about/presentation`, `settings/presentation`,
-   `applist`, `templates/presentation`, and so on). Do not add a new About,
-   Settings, or editor screen under `ui/`. Physical directory and Kotlin
-   package must match.
+5. Root `ui/` owns shell, appearance, scaffolds, and shared chrome only. Feature
+   screens belong to the actual owner under `feature/ui` (`about/ui`,
+   `appconfig/ui`, `fonts/ui`, `settings/ui`, and so on). Do not add feature
+   screens under root `ui/`. Physical directory and Kotlin package must match.
 6. Java remains only where the contract requires it: flavor Xposed entrypoints,
    reflection or JNI boundaries, the pinned Quick Settings tile FQCN
    `com.dpis.module.QuickConfigTileService`, or another externally observed
@@ -274,7 +273,7 @@ not user-customizable chain switches. See `docs/font-routing.md`.
 
 The font catalog and imported font files are local-only user data. The catalog
 is stored in the dedicated `font_library` preference store and is owned solely
-by `FontLibraryStore`; imported files are owned by that same store under the
+by `LibraryStore`; imported files are owned by that same store under the
 app-private font directory.
 
 `dpi_config` is for package configuration and its Legacy XML mirror only. Do
@@ -314,6 +313,13 @@ user returns to DPIS; no second continuation or stop action is required.
 Runtime evidence distinguishes hook installation, callback entry, route
 decision, and actual mutation. Missing cross-process snapshots are transport
 incompleteness until proven otherwise, not evidence that the route did not run.
+
+App-process `selected/pre-install` evidence is the flavor-resolved viewport install intent:
+the already-selected Modern or Legacy resource, read-policy, display, and compat routes. It
+records selection, not successful hook registration. A `registration/receipt` records an actual
+native registration call outcome; callback/effect evidence records runtime execution and mutation.
+Keep observer-only `viewportProbe` and `resourcesProbe` hooks outside viewport effect routes, and
+keep font-only Resources hooks distinct from viewport handling.
 Performance correlation may classify evidence as observed, correlated, likely
 contributor, or not supported; it must not infer causation from a mutation log
 alone. Background collection accuracy remains an explicit open investigation
@@ -338,9 +344,10 @@ actions should use the already-built package bytes instead of rebuilding.
 Diagnostic package file roles are distinct:
 
 - `diagnostic.txt` is the DPIS semantic analysis entry point. It should include
-  the manifest, app config, diagnostic plan, runtime summary, runtime density,
-  runtime anomalies, the complete `runtime-timeline`, runtime self-test status,
-  and raw-log file references.
+  the manifest, DPIS archive-owner `dpisUserId`, installed target package
+  `targetUserId` (or `unknown` when it cannot be established), app config,
+  diagnostic plan, runtime summary, runtime density, runtime anomalies, the
+  complete `runtime-timeline`, runtime self-test status, and raw-log file references.
 - `dpis-log.txt` is DPIS app-process log storage from `DpisAppLogStore`. Prefer
   entries from the diagnostic window. If none match but recent DPIS app logs
   exist, use a small, clearly labeled recent fallback instead of exporting days
@@ -348,6 +355,15 @@ Diagnostic package file roles are distinct:
 - `lsposed-log.txt` is raw LSPosed evidence from `modules_*.log` and
   `verbose_*.log`. It is for parser and hook-evidence cross-checking, not the
   primary user-facing summary.
+
+`diagnostic.txt` also carries an `[automation-workload]` section for every
+capture. It states `state=available` with the validated workload bounds, or
+`state=unavailable` with a reason token such as `no_marker_stream` or
+`outside_session`. A workload boundary counts only when it falls inside the
+exported capture, so a window left behind by another run is reported as
+unavailable instead of being attached to the wrong run. The separate
+`workload-window.txt` entry exists only for a validated window; its absence
+means "no workload recorded", never "unknown".
 
 High-frequency runtime events are not noise by default. For jank, crash, and
 hook-loop analysis, the complete runtime flow is evidence for what DPIS actually
@@ -389,28 +405,46 @@ draft-only values, runtime-target state, or preserved package-local preferences.
 workspace configured-apps card and by the Configured Apps list. These two UI
 surfaces must use the same inclusion rule.
 
-A package is user-visible configured when it has any saved user-preserved
-package-level state. This includes numeric viewport or font values, mode-only
-state, target-type-only state, hook-domain-only state, app-specific config such
-as WeChat DPI, explicit per-package `dpisEnabled=false` overrides, and saved
-configuration for apps that are no longer installed.
-Installed packages in the known active LSPosed scope are also user-visible
-configured for the home configured-apps card and Configured Apps list, even
-when they have no saved package-level values. Unknown scope state, such as
-Legacy builds without a scope service, must not be inferred as injected. This
-is UI state only; it must not create stored package config by itself.
+A **user-configured package** has saved user-preserved package-level state.
+This includes numeric viewport or font values, mode-only state, target-type-only
+state, hook-domain-only state, app-specific config such as WeChat DPI, explicit
+per-package `dpisEnabled=false` overrides, and saved configuration for apps that
+are no longer installed.
 
-Draft-only state is transient app-config-sheet state. It is not a user-visible
-configured package unless the user saves it as package-level state.
+A **scope-injected package** is installed for the current Android user and is
+in the known active LSPosed scope. This is injection status, not saved package
+configuration. The home configured-apps card and Configured Apps list include
+the union of user-configured packages and scope-injected packages. Scope-only
+entries must be presented as injected without saved values and must not create
+stored package config. Unknown scope state, such as Legacy builds without a
+scope service, must not be inferred as injected.
 
-Long-term package configuration storage should converge on one package-aggregated
-source of truth. Package UI, backup/restore, runtime snapshots, and counting
-rules should read from that aggregated package model rather than from scattered
-per-key indexes.
+Draft-only state is transient app-config-sheet state. It is not a
+user-configured package unless the user saves it as package-level state.
 
-The aggregated package model should be keyed by package name, not stored as an
-ordered package array. DPIS is per-app configuration; package name is the
-natural identity and lookup key.
+Long-term package configuration storage should converge on one sparse,
+user-scoped package source of truth. Package UI, backup/restore, runtime
+snapshots, and counting rules should read from that model rather than from
+scattered per-key indexes.
+
+The package identity is `(packageName, userId)`, where `userId` is the Android
+user that owns the installed app instance and its DPIS configuration. The same
+package installed for different users represents separate configuration
+identities. Each DPIS installation's UI shows only its current Android user's
+installation and configuration. Cross-user centralized editing is deferred as
+a separate experiment, not represented by read-only duplicate rows.
+
+Runtime package properties use the target Android user and package hash:
+viewport, WeChat DPI, font scale/mode/typeface, font hook-domain, and HyperOS
+native font/binary properties are user-scoped. system_server must pass the
+target app's UID-derived user; app-process native consumers use their own UID.
+Unscoped legacy font properties are not a fallback, even for user 0: their
+writer's user cannot be established. On upgrade, each DPIS installation
+re-publishes its own canonical private archive; never infer saved configuration
+from legacy properties or clear another user's mirrors. JNI and process-local
+Rust environment delivery remain distinct from shared property transport.
+Existing deployed native proxies must be refreshed from the upgraded module
+before claiming the new property contract for those native processes.
 
 `target_packages` is legacy migration evidence only. New package storage should
 not keep writing `target_packages` as a live index or source of truth.
@@ -419,6 +453,15 @@ Legacy migration should preserve contradictory or incomplete old per-key state
 as explicit package-local residual or draft-only state instead of silently
 dropping it. Preserved residual state is evidence for cleanup and diagnostics;
 it must not automatically become a runtime target.
+
+The existing `dpi_config` SharedPreferences file is private to the Android user
+that owns that DPIS installation. During package-identity migration, assign
+package-only records in that file to that same owner `userId`; do not copy a
+record to other users that have the same package installed. Runtime property
+mirrors are not a source for reconstructing missing saved package config.
+Portable backup import binds package-only entries to the importing DPIS user's
+identity. Remote runtime snapshots follow the calling Android user's Xposed
+preference endpoint and must retain the same owner identity.
 
 Mode-only, target-type-only, and hook-domain-only package state are
 user-preserved package preferences, not residual state. This includes viewport

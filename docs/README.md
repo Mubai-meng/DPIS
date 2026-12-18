@@ -15,7 +15,9 @@
 ## 开发与排障
 
 - [modern-runtime-resync.md](./modern-runtime-resync.md)：Modern/libxposed 视口与 runtime 路线记录。
+- [modern-runtime/](./modern-runtime/)：Modern runtime 的按主题调查、诊断和历史证据。
 - [legacy-runtime-resync.md](./legacy-runtime-resync.md)：Legacy/传统 Xposed 兼容路线记录。
+- [legacy-runtime/](./legacy-runtime/)：Legacy runtime 的按主题调查、诊断和历史证据。
 - [lsposed-diagnostics.md](./lsposed-diagnostics.md)：LSPosed 模块日志拉取、过滤和判断方式。
 - [font-routing.md](./font-routing.md)：字体模式、自定义 Hook 链路和内部调度边界。
 - [java-toolchain-policy.md](./java-toolchain-policy.md)：JDK、Java 兼容级别和 Android API 使用边界。
@@ -38,6 +40,7 @@
 - [2026-09-08-app-config-prefill-session.md](./archive/plans/2026-09-08-app-config-prefill-session.md)
 - [2026-09-08-app-config-prefill-session-design.md](./archive/specs/2026-09-08-app-config-prefill-session-design.md)
 - [2026-09-05-compose-presentation-cleanup.md](./archive/plans/2026-09-05-compose-presentation-cleanup.md)
+- [architecture-refactor-handoff.md](./archive/plans/architecture-refactor-handoff.md)：clean-room 架构重写 handoff，已随 cycle 分支并入 main，留作历史记录。
 
 ## 归档
 

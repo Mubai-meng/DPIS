@@ -1,8 +1,12 @@
 package com.dpis.module.diagnostics
 
+import java.util.LinkedHashMap
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import com.dpis.module.diagnostics.device.RuntimeTransport
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.LongAdder
 
 object RuntimeHotPathEvents {
     private val active = ConcurrentHashMap<String, ActiveMeasurement>()
@@ -15,11 +19,31 @@ object RuntimeHotPathEvents {
      * and lets percentiles cover a full scroll.
      */
     const val BODY_SAMPLE_STRIDE = 50
+    private const val MAX_LOGGED_ONCE_KEYS = 4096
 
+    private val performanceCheckpoint = ProcessPerformanceCheckpoint()
     private val performance = ProcessPerformance()
+    private val routeCounters = ConcurrentHashMap<String, LongAdder>()
+    private val performanceSessionLock = Any()
+    private val probeDiagnosticEmitted = AtomicBoolean(false)
+    /** Keys whose first observation was already logged by [countRouteOnce]. */
+    private val loggedOnceKeys = BoundedLoggedOnceKeys(MAX_LOGGED_ONCE_KEYS)
 
     @Volatile
     private var performanceSessionPath = ""
+
+    @Volatile
+    private var counterDeadlineElapsedMs = 0L
+
+    /** The deadline is process-local; target processes need their own explicit arm call. */
+    @JvmStatic
+    fun armCounterWindow(durationMs: Long) {
+        counterDeadlineElapsedMs = if (durationMs > 0L) {
+            SystemClock.elapsedRealtime() + durationMs
+        } else {
+            0L
+        }
+    }
 
     @JvmStatic
     fun begin(packageName: String?, route: String?, detail: String?) {
@@ -99,7 +123,16 @@ object RuntimeHotPathEvents {
     ) {
         if (!isCaptureOpen()) return
         preparePerformanceSession()
+        /**
+         * calls contract:
+         * - Counts every callback entering the hook, including begin and
+         *   standalone skipped paths.
+         * - A begin -> skipped pair counts twice (historical behavior).
+         * - Do not deduplicate by checking active; that would make calls < skipped.
+         */
+        performance.call(routeName)
         RuntimeEvents.recordPerformanceCall(packageName, routeName)
+        recordDurationIfNeeded(packageName, categoryRoute, routeName, detail)
         performance.skipped(routeName, skipReason(detail))
         RuntimeEvents.recordPerformanceSkipped(
             packageName,
@@ -141,13 +174,97 @@ object RuntimeHotPathEvents {
      * after percentiles describe the same timed region.
      */
     @JvmStatic
-    fun recordBodySample(packageName: String?, routeName: String?, durationNs: Long) {
-        if (!RuntimeTransport.isCaptureActive) {
+    fun recordBodySample(
+        packageName: String?,
+        routeName: String?,
+        durationNs: Long,
+        path: String? = null,
+    ) {
+        if (!RuntimeTransport.isCaptureActive || !counterWindowOpen()) {
             return
         }
         preparePerformanceSession()
-        performance.recordBodySample(routeName, durationNs, BODY_SAMPLE_STRIDE)
+        performance.recordBodySample(
+            routeName,
+            durationNs,
+            BODY_SAMPLE_STRIDE,
+            path,
+        )
         recordPerformanceIfDue(packageName)
+    }
+
+    internal fun recordBodySampleWithOutcome(
+        packageName: String?,
+        routeName: String?,
+        durationNs: Long,
+        path: String,
+        outcome: ProcessPerformanceOutcome,
+        reason: String? = null,
+        outcomePath: String? = null,
+    ) {
+        if (!RuntimeTransport.isCaptureActive || !counterWindowOpen()) return
+        preparePerformanceSession()
+        performance.recordBodySampleWithOutcome(
+            routeName,
+            durationNs,
+            BODY_SAMPLE_STRIDE,
+            path,
+            outcome,
+            reason,
+            outcomePath,
+        )
+        recordPerformanceIfDue(packageName)
+    }
+
+    /**
+     * Counts one branch without building a label on the hot path.
+     *
+     * Callers on the Resources and Display callbacks run thousands of times per session.
+     * Concatenating a label before the capture check would charge every call for a string
+     * that only a capture reads, which is the allocation pressure that showed up as
+     * sustained GC on device.
+     */
+    @JvmStatic
+    fun countBranch(route: String?, success: Boolean, labelWhenTrue: String, labelWhenFalse: String) {
+        if (!RuntimeTransport.isCaptureActive || !counterWindowOpen()) {
+            return
+        }
+        countRoute(route, if (success) labelWhenTrue else labelWhenFalse)
+    }
+
+    @JvmStatic
+    fun countRoute(route: String?, path: String?) {
+        if (!RuntimeTransport.isCaptureActive || !counterWindowOpen()) {
+            return
+        }
+        preparePerformanceSession()
+        val normalizedPath = valueOrDefault(path, "unspecified")
+            .replace("%", "%25")
+            .replace("|", "%7C")
+        val key = valueOrDefault(route, "unknown") + "/" + normalizedPath
+        routeCounters.computeIfAbsent(key) { LongAdder() }.increment()
+    }
+
+    @JvmStatic
+    fun counterSnapshot(): Map<String, Long> = routeCounters.entries.associate { entry ->
+        entry.key to entry.value.sum()
+    }
+
+    /**
+     * Counts one diagnostic branch and logs it once per distinct [detailsKey].
+     *
+     * This exists for probes whose interesting payload is the *values* seen on the first
+     * occurrence of a state, not a per-call sample. Logging every occurrence would put a file
+     * append on a hot path that runs tens of thousands of times per capture, so only the first
+     * observation of each key is written and every occurrence is counted.
+     */
+    @JvmStatic
+    fun countRouteOnce(route: String?, path: String?, detailsKey: String?, details: String?) {
+        countRoute(route, path)
+        if (!RuntimeTransport.isCaptureActive || !counterWindowOpen()) return
+        val key = valueOrDefault(detailsKey, "unspecified")
+        if (!loggedOnceKeys.add(key)) return
+        DpisLog.i("${valueOrDefault(route, "unknown")} first observation: ${valueOrDefault(details, "")}")
     }
 
     @JvmStatic
@@ -167,6 +284,14 @@ object RuntimeHotPathEvents {
         routeName: String?,
         detail: String?,
     ) {
+        preparePerformanceSession()
+        if (RuntimeTransport.isCaptureActive && probeDiagnosticEmitted.compareAndSet(false, true)) {
+            RuntimeBridgeEvents.emitTransportDiagnostic(
+                packageName,
+                currentProcessName(),
+                "probeEntered=true, category=$categoryRoute, routeName=$routeName, stage=probe",
+            )
+        }
         record(packageName, categoryRoute, routeName, "probe", detail)
     }
 
@@ -177,8 +302,18 @@ object RuntimeHotPathEvents {
         routeName: String?,
         stage: String?,
         detail: String?,
+    ) = event(packageName, categoryRoute, routeName, stage, detail, "app-process")
+
+    @JvmStatic
+    fun event(
+        packageName: String?,
+        categoryRoute: String?,
+        routeName: String?,
+        stage: String?,
+        detail: String?,
+        plane: String?,
     ) {
-        record(packageName, categoryRoute, routeName, stage, detail)
+        record(packageName, categoryRoute, routeName, stage, detail, plane)
     }
 
     @JvmStatic
@@ -218,7 +353,20 @@ object RuntimeHotPathEvents {
     fun resetForTest() {
         active.clear()
         performance.reset()
+        routeCounters.clear()
+        performanceCheckpoint.reset(0L)
+        probeDiagnosticEmitted.set(false)
+        loggedOnceKeys.clear()
         performanceSessionPath = ""
+        counterDeadlineElapsedMs = 0L
+    }
+
+    @JvmStatic
+    fun resetForHotReload() {
+        routeCounters.clear()
+        loggedOnceKeys.clear()
+        counterDeadlineElapsedMs = 0L
+        performanceCheckpoint.resetCounterBaseline(monotonicNowMs())
     }
 
     private fun recordDurationIfNeeded(
@@ -236,14 +384,20 @@ object RuntimeHotPathEvents {
         RuntimeEvents.recordPerformanceDuration(packageName, routeName, durationNs)
     }
 
+    private fun counterWindowOpen(): Boolean {
+        val deadline = counterDeadlineElapsedMs
+        return deadline == 0L || SystemClock.elapsedRealtime() <= deadline
+    }
+
     private fun record(
         packageName: String?,
         categoryRoute: String?,
         routeName: String?,
         stage: String?,
         detail: String?,
+        plane: String? = "app-process",
     ) {
-        val message = "hot path route=$routeName, $detail"
+        val message = "hot path route=$routeName, plane=${valueOrDefault(plane, "app-process")}, $detail"
         RuntimeEvents.recordStructured(
             packageName,
             valueOrDefault(categoryRoute, ROUTE_FONT),
@@ -252,20 +406,20 @@ object RuntimeHotPathEvents {
             "I",
             message,
         )
-        RuntimeTransport.record(
-            "runtime",
-            valueOrDefault(categoryRoute, ROUTE_FONT),
-            routeName,
-            stage,
-            packageName,
-            message,
-        )
+        RuntimeTransport.consumeDiscoveryDiagnostic()?.let { discovery ->
+            RuntimeBridgeEvents.emitTransportDiagnostic(
+                packageName,
+                currentProcessName(),
+                discovery,
+            )
+        }
         RuntimeBridgeEvents.emitHotPath(
             categoryRoute,
             stage,
             routeName,
             packageName,
             detail,
+            plane,
         )
     }
 
@@ -285,15 +439,25 @@ object RuntimeHotPathEvents {
         if (!RuntimeTransport.isCaptureActive) {
             return
         }
-        val now = System.currentTimeMillis()
-        if (!performance.shouldPublish(now)) {
+        val wallClockNow = System.currentTimeMillis()
+        if (!performance.shouldPublish(wallClockNow)) {
             return
         }
+        val routes = performance.snapshot()
+        val counters = LinkedHashMap(counterSnapshot())
+        counters.putAll(
+            performanceCheckpoint.snapshotDeltas(
+                routes,
+                counters,
+                monotonicNowMs(),
+            ),
+        )
         RuntimeTransport.recordPerformanceSnapshot(
             packageName,
             currentProcessName(),
             currentPid(),
-            performance.snapshot(),
+            routes,
+            counters,
         )
     }
 
@@ -320,14 +484,22 @@ object RuntimeHotPathEvents {
         }
     }
 
+    private fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
+
     private fun preparePerformanceSession() {
         val eventPath = RuntimeTransport.activeEventPath()
         if (eventPath.isBlank()) {
             return
         }
         if (eventPath != performanceSessionPath) {
-            performance.reset()
-            performanceSessionPath = eventPath
+            synchronized(performanceSessionLock) {
+                if (eventPath != performanceSessionPath) {
+                    performance.reset()
+                    performanceCheckpoint.reset(monotonicNowMs(), counterSnapshot())
+                    probeDiagnosticEmitted.set(false)
+                    performanceSessionPath = eventPath
+                }
+            }
         }
     }
 

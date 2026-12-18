@@ -2,7 +2,9 @@ plugins {
     alias(libs.plugins.agp.app) apply false
     alias(libs.plugins.agp.test) apply false
     alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.ksp) apply false
     alias(libs.plugins.sonarqube)
 }
 
@@ -29,7 +31,7 @@ sonar {
  * `sonar.coverage.exclusions` and must stay in sync with
  * `com.dpis.module.sonar.SonarProjectProperties` in app unit tests.
  */
-fun loadSonarProjectProperties(file: java.io.File): Map<String, String> {
+fun loadSonarProjectProperties(file: File): Map<String, String> {
     val result = linkedMapOf<String, String>()
     var pendingKey: String? = null
     val pendingValue = StringBuilder()

@@ -1,6 +1,7 @@
 package com.dpis.module.templates
 
 import java.util.Collections
+import java.util.function.BooleanSupplier
 
 /**
  * Coordinates applying a saved quick-template value to selected packages.
@@ -12,8 +13,14 @@ import java.util.Collections
  */
 class QuickTemplateApplyCoordinator<T>(
     private val configWriter: ConfigWriter<T?>?,
-    private val runtimePublisher: RuntimePublisher<T?>?
+    private val runtimePublisher: RuntimePublisher?,
+    private val xposedConfigReady: BooleanSupplier,
 ) {
+    internal constructor(
+        configWriter: ConfigWriter<T?>?,
+        runtimePublisher: RuntimePublisher?,
+    ) : this(configWriter, runtimePublisher, BooleanSupplier { true })
+
     interface Template<T> {
         fun selectedPackages(): MutableSet<String?>?
 
@@ -26,8 +33,12 @@ class QuickTemplateApplyCoordinator<T>(
         fun writePackageTemplateConfigValue(packageName: String?, value: T?): Boolean
     }
 
-    interface RuntimePublisher<T> {
-        fun publish(packageName: String?, value: T?)
+    fun interface RuntimePublisher {
+        fun publish(packageName: String?)
+
+        fun publishSuccessfulPackages(packages: Collection<String?>) {
+            packages.forEach(::publish)
+        }
     }
 
     fun interface TargetPackageFilter {
@@ -61,6 +72,12 @@ class QuickTemplateApplyCoordinator<T>(
         if (targets.isEmpty()) {
             return Result.Companion.noSelection()
         }
+        if (!xposedConfigReady.asBoolean) {
+            return Result.Companion.failure(
+                ArrayList<String?>(),
+                ArrayList(targets),
+            )
+        }
         val successfulPackages = ArrayList<String?>()
         val failedPackages = ArrayList<String?>()
         val configValue = template.configValue()
@@ -68,12 +85,12 @@ class QuickTemplateApplyCoordinator<T>(
             val saved = configWriter.writePackageTemplateConfigValue(packageName, configValue)
             if (saved) {
                 successfulPackages.add(packageName)
-                if (runtimePublisher != null) {
-                    runtimePublisher.publish(packageName, configValue)
-                }
             } else {
                 failedPackages.add(packageName)
             }
+        }
+        if (successfulPackages.isNotEmpty()) {
+            runtimePublisher?.publishSuccessfulPackages(successfulPackages)
         }
         return Result(false, successfulPackages, failedPackages)
     }

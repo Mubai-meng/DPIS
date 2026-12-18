@@ -1,21 +1,35 @@
-package com.dpis.module
+package com.dpis.module.viewport
+
+import com.dpis.module.FakePrefs
 
 import com.dpis.module.config.DpisConfigStore
-import com.dpis.module.runtime.display.DisplayHookInstaller
+import com.dpis.module.hooks.ProcessRuntimeSnapshotRegistry
 import com.dpis.module.runtime.probe.RuntimeClock
+import com.dpis.module.viewport.ViewportApplyMode
 import com.dpis.module.viewport.ViewportOverride
 import com.dpis.module.viewport.ViewportRuntimeMarkerBridge
 import com.dpis.module.viewport.ViewportRuntimeRecord
 import com.dpis.module.viewport.ViewportSourceSnapshot
 import com.dpis.module.viewport.ViewportTargetSpec
 import com.dpis.module.viewport.VirtualDisplayOverride
-import com.dpis.module.viewport.VirtualDisplayState
+import com.dpis.module.viewport.platform.display.DisplayHookInstaller
+import com.dpis.module.viewport.platform.display.DisplayViewportFallback
+import com.dpis.module.viewport.state.VirtualDisplayState
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DisplayHookInstallerTest {
+    @After
+    fun tearDown() {
+        VirtualDisplayState.resetForHotReload()
+        ViewportRuntimeMarkerBridge.clearForTest()
+        ProcessRuntimeSnapshotRegistry.clearForTest()
+        DisplayHookInstaller.resetForHotReload()
+    }
+
     @Test
     fun enablesDisplayOverrideForConfiguredPackage() {
         assertEquals(
@@ -78,8 +92,14 @@ class DisplayHookInstallerTest {
     @Test
     fun skipsGlobalDisplayStateWithoutPackageScopedRecord() {
         val store = DpisConfigStore(FakePrefs())
-        store.setTargetViewportSpec("com.tencent.mm", ViewportTargetSpec.relativeScale(150000))
-        VirtualDisplayState.set(VirtualDisplayOverride.Result(900, 1800, 900, 240, 1080, 2160))
+        val targetSpec = ViewportTargetSpec.relativeScale(150000)
+        store.setTargetViewportSpec("com.tencent.mm", targetSpec)
+        installRoute("com.tencent.mm", targetSpec)
+        publishDisplay(
+            "com.other.package",
+            targetSpec,
+            VirtualDisplayOverride.Result(900, 1800, 900, 240, 1080, 2160),
+        )
 
         assertNull(
             DisplayHookInstaller.resolvePackageScopedOverrideForTest(
@@ -88,7 +108,7 @@ class DisplayHookInstallerTest {
             )
         )
 
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
     }
 
     @Test
@@ -98,6 +118,7 @@ class DisplayHookInstallerTest {
         store.setTargetViewportSpec("com.tencent.mm", targetSpec)
         val source = ViewportSourceSnapshot.systemDisplayInfo(360, 736, 360, 480, 1080, 2208)
         val virtualDisplay = VirtualDisplayOverride.Result(540, 1104, 540, 320, 1080, 2208)
+        val routeGeneration = installRoute("com.tencent.mm", targetSpec)
 
         VirtualDisplayState.publish(
             "com.tencent.mm",
@@ -106,6 +127,7 @@ class DisplayHookInstallerTest {
             ViewportOverride.Result(540, 1104, 540, 320),
             virtualDisplay,
             ViewportRuntimeRecord.PROVENANCE_APP_PROCESS,
+            routeGeneration,
         )
 
         assertEquals(
@@ -116,7 +138,7 @@ class DisplayHookInstallerTest {
             )!!.densityDpi,
         )
 
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
     }
 
     @Test
@@ -125,7 +147,11 @@ class DisplayHookInstallerTest {
         val store = DpisConfigStore(FakePrefs())
         val targetSpec = ViewportTargetSpec.relativeScale(120000)
         store.setTargetViewportSpec(packageName, targetSpec)
-        VirtualDisplayState.set(VirtualDisplayOverride.Result(518, 1139, 518, 334, 1080, 2376))
+        publishDisplay(
+            packageName,
+            targetSpec,
+            VirtualDisplayOverride.Result(518, 1139, 518, 334, 1080, 2376),
+        )
         ViewportRuntimeMarkerBridge.publish(
             packageName,
             ViewportRuntimeMarkerBridge.createRecord(
@@ -146,7 +172,7 @@ class DisplayHookInstallerTest {
         assertEquals(400, result.densityDpi)
         assertEquals(1080, result.widthPx)
         assertEquals(2376, result.heightPx)
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
     }
 
     /**
@@ -161,7 +187,7 @@ class DisplayHookInstallerTest {
         val store = DpisConfigStore(FakePrefs())
         val targetSpec = ViewportTargetSpec.relativeScale(120000)
         store.setTargetViewportSpec(packageName, targetSpec)
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
         ViewportRuntimeMarkerBridge.publish(
             packageName,
             ViewportRuntimeMarkerBridge.createRecord(
@@ -179,7 +205,7 @@ class DisplayHookInstallerTest {
             DisplayHookInstaller.resolvePackageScopedOverrideForTest(packageName, store)
         )
 
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
         ViewportRuntimeMarkerBridge.clearForTest()
     }
 
@@ -192,6 +218,7 @@ class DisplayHookInstallerTest {
         store.setTargetViewportSpec(packageName, targetSpec)
         val source = ViewportSourceSnapshot.systemDisplayInfo(360, 792, 360, 480, 1080, 2376)
         val virtualDisplay = VirtualDisplayOverride.Result(540, 1188, 540, 320, 1080, 2376)
+        val routeGeneration = installRoute(packageName, targetSpec)
 
         VirtualDisplayState.publish(
             packageName,
@@ -200,6 +227,7 @@ class DisplayHookInstallerTest {
             ViewportOverride.Result(540, 1188, 540, 320),
             virtualDisplay,
             ViewportRuntimeRecord.PROVENANCE_APP_PROCESS,
+            routeGeneration,
         )
 
         assertEquals(
@@ -210,7 +238,7 @@ class DisplayHookInstallerTest {
             )!!.densityDpi,
         )
 
-        VirtualDisplayState.set(null)
+        VirtualDisplayState.resetForHotReload()
     }
 
     private fun setCurrentPackageResolver() {
@@ -219,13 +247,13 @@ class DisplayHookInstallerTest {
                 DisplayHookInstallerTest::class.java.getDeclaredMethod("testCurrentPackageName")
             method.isAccessible = true
             val resolverField =
-                DisplayHookInstaller::class.java.getDeclaredField("currentPackageNameMethod")
+                DisplayViewportFallback::class.java.getDeclaredField("currentPackageNameMethod")
             resolverField.isAccessible = true
-            resolverField.set(DisplayHookInstaller, method)
+            resolverField.set(DisplayViewportFallback, method)
             val unavailableField =
-                DisplayHookInstaller::class.java.getDeclaredField("currentPackageNameUnavailable")
+                DisplayViewportFallback::class.java.getDeclaredField("currentPackageNameUnavailable")
             unavailableField.isAccessible = true
-            unavailableField.setBoolean(DisplayHookInstaller, false)
+            unavailableField.setBoolean(DisplayViewportFallback, false)
         } catch (e: ReflectiveOperationException) {
             throw AssertionError(e)
         }
@@ -234,17 +262,58 @@ class DisplayHookInstallerTest {
     private fun clearCurrentPackageResolver() {
         try {
             val resolverField =
-                DisplayHookInstaller::class.java.getDeclaredField("currentPackageNameMethod")
+                DisplayViewportFallback::class.java.getDeclaredField("currentPackageNameMethod")
             resolverField.isAccessible = true
-            resolverField.set(DisplayHookInstaller, null)
+            resolverField.set(DisplayViewportFallback, null)
             val unavailableField =
-                DisplayHookInstaller::class.java.getDeclaredField("currentPackageNameUnavailable")
+                DisplayViewportFallback::class.java.getDeclaredField("currentPackageNameUnavailable")
             unavailableField.isAccessible = true
-            unavailableField.setBoolean(DisplayHookInstaller, false)
+            unavailableField.setBoolean(DisplayViewportFallback, false)
         } catch (e: ReflectiveOperationException) {
             throw AssertionError(e)
         }
     }
+
+    private fun publishDisplay(
+        packageName: String,
+        targetSpec: ViewportTargetSpec,
+        result: VirtualDisplayOverride.Result,
+    ) {
+        val routeGeneration = installRoute(packageName, targetSpec)
+        val source = ViewportSourceSnapshot.systemDisplayInfo(
+            result.widthDp,
+            result.heightDp,
+            result.smallestWidthDp,
+            result.densityDpi,
+            result.widthPx,
+            result.heightPx,
+        )
+        VirtualDisplayState.publish(
+            packageName,
+            targetSpec,
+            source,
+            ViewportOverride.Result(
+                result.widthDp,
+                result.heightDp,
+                result.smallestWidthDp,
+                result.densityDpi,
+            ),
+            result,
+            ViewportRuntimeRecord.PROVENANCE_APP_PROCESS,
+            routeGeneration,
+        )
+    }
+
+    private fun installRoute(packageName: String, targetSpec: ViewportTargetSpec): Long =
+        ProcessRuntimeSnapshotRegistry.installLegacy(
+            packageName,
+            targetSpec,
+            ViewportApplyMode.COMPAT,
+            null,
+            null,
+            true,
+            false,
+        )!!.generation
 
     companion object {
         @JvmStatic

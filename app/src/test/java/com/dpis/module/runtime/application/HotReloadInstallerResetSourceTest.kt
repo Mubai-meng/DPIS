@@ -1,9 +1,27 @@
-package com.dpis.module
+package com.dpis.module.runtime.application
 
+import com.dpis.module.SourceSmokeTestPaths
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HotReloadInstallerResetSourceTest {
+    @Test
+    fun flutterDeferredCacheCallbacksAreCancelledByHotReloadGeneration() {
+        val source = SourceSmokeTestPaths.read("src/main/java/com/dpis/module/runtime/font/FlutterProcessCacheDirectory.kt")
+        val generationCapture = source.indexOf("val attachGeneration = lifecycle.snapshot()")
+        val attachProceed = source.indexOf("val result = chain.proceed()", generationCapture)
+        assertTrue(generationCapture in 0 until attachProceed)
+        assertSourceContains(
+            "src/main/java/com/dpis/module/runtime/font/FlutterProcessCacheDirectory.kt",
+            "lifecycle.reset()",
+            "if (hookGeneration != lifecycle.snapshot() || attachHookInstalled) return",
+            "val attachGeneration = lifecycle.snapshot()",
+            "val result = chain.proceed()",
+            "attachGeneration,",
+            "if (actionGeneration != lifecycle.snapshot()) return",
+        )
+    }
+
     @Test
     fun processScopedInstallersDeclareHotReloadReset() {
         assertSourceContains(
@@ -17,9 +35,13 @@ class HotReloadInstallerResetSourceTest {
             "installedPid = -1",
         )
         assertSourceContains(
-            "src/main/java/com/dpis/module/runtime/display/DisplayHookInstaller.kt",
+            "src/main/java/com/dpis/module/viewport/platform/display/DisplayHookInstaller.kt",
             "fun resetForHotReload()",
             "installedPid = -1",
+        )
+        assertSourceContains(
+            "src/main/java/com/dpis/module/viewport/platform/display/DisplayViewportFallback.kt",
+            "fun resetForHotReload()",
             "currentPackageNameUnavailable = false",
             "currentPackageNameMethod = null",
         )
@@ -31,7 +53,30 @@ class HotReloadInstallerResetSourceTest {
         assertSourceContains(
             "src/main/java/com/dpis/module/runtime/font/ForceTextSizeHookRuntime.kt",
             "fun resetForHotReload()",
-            "FontMutationScheduler.resetForHotReload()",
+            "ForceTextSizeTargets.resetForHotReload()",
+            "ForceTextSizeDiagnostics.resetForHotReload()",
+            "MutationScheduler.resetForHotReload()",
+        )
+        assertSourceContains(
+            "src/main/java/com/dpis/module/runtime/font/FlutterSettingsFontHookInstaller.kt",
+            "fun resetForHotReload()",
+            "FlutterClassLoaderHooks.resetForHotReload()",
+            "FlutterSemanticHooks.resetForHotReload()",
+        )
+        assertSourceContains(
+            "src/main/java/com/dpis/module/runtime/font/FlutterClassLoaderHooks.java",
+            "resetForHotReload()",
+            "CLASS_LOADER_HOOK_INSTALLED.set(false)",
+        )
+        assertSourceContains(
+            "src/main/java/com/dpis/module/runtime/font/FlutterSemanticHooks.java",
+            "resetForHotReload()",
+            "HOOKED_CLASSES.clear()",
+        )
+        assertSourceContains(
+            "src/main/java/com/dpis/module/runtime/font/FlutterTypefaceOverlay.java",
+            "resetForHotReload()",
+            "TYPEFACE_OVERLAY_PATHS.clear()",
         )
         assertSourceContains(
             "src/main/java/com/dpis/module/runtime/font/PaintTextSizeFallbackHookInstaller.kt",
@@ -39,9 +84,13 @@ class HotReloadInstallerResetSourceTest {
             "installedPid = -1",
         )
         assertSourceContains(
-            "src/main/java/com/dpis/module/runtime/resources/ResourcesProbeHookInstaller.kt",
+            "src/main/java/com/dpis/module/runtime/resources/QqMetricsOwner.kt",
             "fun resetForHotReload()",
             "installedPid = -1",
+            "clearManagerHooksLocked()",
+            "targetPackageName = null",
+            "targetClassLoader = null",
+            "DisplayMetricsProviderRegistry.clear()",
         )
         assertSourceContains(
             "src/main/java/com/dpis/module/runtime/systemserver/HookInstaller.kt",
@@ -89,11 +138,13 @@ class HotReloadInstallerResetSourceTest {
             "ChromiumViewportProbeHookInstaller.resetForHotReload()",
             "DisplayHookInstaller.resetForHotReload()",
             "ForceTextSizeHookInstaller.resetForHotReload()",
-            "PaintTextSizeFallbackHookInstaller.resetForHotReload()",
+            "FlutterSettingsFontHookInstaller.resetForHotReload()",
+            "HyperOsFlutterFontHookInstaller.resetForHotReload()",
+            "QqMetricsOwner.resetForHotReload()",
             "ResourcesProbeHookInstaller.resetForHotReload()",
-            "ResourcesManagerHookInstaller.resetForHotReload()",
+            "ResourcesManagerHooker.resetForHotReload()",
             "ResourcesImplHookInstaller.resetForHotReload()",
-            "ResourcesReadHookInstaller.resetForHotReload()",
+            "ResourcesReadHooker.resetForHotReload()",
             "TypefaceOverrideHookInstaller.resetForHotReload()",
             "ViewRootProbeHookInstaller.resetForHotReload()",
             "WebViewFontHookInstaller.resetForHotReload()",
@@ -108,23 +159,26 @@ class HotReloadInstallerResetSourceTest {
     @Test
     fun sharedHookInstallersClearInstalledFlagsForHotReload() {
         assertSourceContains(
-            "src/main/java/com/dpis/module/runtime/resources/ResourcesImplHookInstaller.kt",
+            "src/main/java/com/dpis/module/runtime/resources/impl/ResourcesImplHookInstaller.kt",
             "fun resetForHotReload()",
             "hookInstalled = false",
         )
         assertSourceContains(
-            "src/main/java/com/dpis/module/runtime/resources/ResourcesManagerHookInstaller.kt",
+            "src/main/java/com/dpis/module/runtime/resources/manager/ResourcesManagerHooker.kt",
             "fun resetForHotReload()",
             "hookInstalled = false",
         )
         assertSourceContains(
-            "src/main/java/com/dpis/module/runtime/resources/ResourcesReadHookInstaller.kt",
+            "src/main/java/com/dpis/module/runtime/resources/read/ResourcesReadHooker.kt",
             "fun resetForHotReload()",
             "hookInstalled = false",
         )
     }
 
-    private fun assertSourceContains(relativePath: String, vararg expected: String) {
+    private fun assertSourceContains(
+        relativePath: String,
+        vararg expected: String,
+    ) {
         val source = SourceSmokeTestPaths.read(relativePath)
         for (snippet in expected) {
             assertTrue("$relativePath should contain: $snippet", source.contains(snippet))

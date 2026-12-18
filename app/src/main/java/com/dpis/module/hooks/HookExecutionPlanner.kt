@@ -1,70 +1,69 @@
 package com.dpis.module.hooks
 
-import com.dpis.module.fonts.FontApplyMode
-import com.dpis.module.fonts.hookdomain.FontHookArbitration
-import com.dpis.module.fonts.hookdomain.FontHookDomainRegistry
-import com.dpis.module.fonts.hookdomain.PackageFontHookDomainDefaults
-import com.dpis.module.runtime.font.DebugFontOverride
-import com.dpis.module.runtime.resources.ResourcesReadHookPolicy
+import com.dpis.module.fonts.runtime.FontApplyMode
+import com.dpis.module.fonts.hookdomain.Arbitration
+import com.dpis.module.fonts.hookdomain.Registry
+import com.dpis.module.fonts.hookdomain.PackageDefaults
 import com.dpis.module.viewport.EffectiveModeResolver
 import com.dpis.module.viewport.ViewportApplyMode
+import com.dpis.module.viewport.policy.QqCompatReadRoutePolicy
 
 object HookExecutionPlanner {
-    @JvmStatic
-    fun buildPlan(
-        policy: HookRuntimePolicy?, viewportConfigured: Boolean, viewportMode: String?,
-        fontScaleActive: Boolean, fontMode: String?, flutterSettingsFontEnabled: Boolean,
-        hyperOsNativeFlutterEnabled: Boolean, debugOverride: DebugFontOverride?,
-    ): HookExecutionPlan = buildPlan(
-        policy, null, viewportConfigured, viewportMode, fontScaleActive, fontMode,
-        flutterSettingsFontEnabled, hyperOsNativeFlutterEnabled,
-        HookDomainOverride.automatic(), debugOverride,
+    data class BuildRequest(
+        val policy: HookRuntimePolicy?,
+        val packageName: String?,
+        val viewportConfigured: Boolean,
+        val viewportMode: String?,
+        val fontScaleActive: Boolean,
+        val fontMode: String?,
+        val flutterSettingsFontEnabled: Boolean,
+        val hyperOsNativeFlutterEnabled: Boolean,
+        val hookDomainOverride: HookDomainOverride?,
+        val debugOverride: DebugFontOverride?,
     )
 
     @JvmStatic
-    fun buildPlan(
-        policy: HookRuntimePolicy?, packageName: String?, viewportConfigured: Boolean,
-        viewportMode: String?, fontScaleActive: Boolean, fontMode: String?,
-        flutterSettingsFontEnabled: Boolean, hyperOsNativeFlutterEnabled: Boolean,
-        hookDomainOverride: HookDomainOverride?, debugOverride: DebugFontOverride?,
-    ): HookExecutionPlan = buildPlan(
-        policy, packageName, viewportConfigured, viewportMode, fontScaleActive, fontMode,
-        flutterSettingsFontEnabled, hyperOsNativeFlutterEnabled, hookDomainOverride,
-        debugOverride, PackageFontHookDomainDefaults.resolveExactDefaults(packageName),
+    fun buildPlan(request: BuildRequest): HookExecutionPlan = buildPlan(
+        request,
+        PackageDefaults.resolveExactDefaults(request.packageName),
     )
 
     @JvmStatic
     fun buildPlanWithBuiltinDomainsForTest(
-        policy: HookRuntimePolicy?, packageName: String?, viewportConfigured: Boolean,
-        viewportMode: String?, fontScaleActive: Boolean, fontMode: String?,
-        flutterSettingsFontEnabled: Boolean, hyperOsNativeFlutterEnabled: Boolean,
-        hookDomainOverride: HookDomainOverride?, debugOverride: DebugFontOverride?,
+        request: BuildRequest,
         builtinDomainsForTest: Set<String>?,
-    ): HookExecutionPlan = buildPlan(
-        policy, packageName, viewportConfigured, viewportMode, fontScaleActive, fontMode,
-        flutterSettingsFontEnabled, hyperOsNativeFlutterEnabled, hookDomainOverride,
-        debugOverride, builtinDomainsForTest,
-    )
+    ): HookExecutionPlan = buildPlan(request, builtinDomainsForTest)
 
     private fun buildPlan(
-        policy: HookRuntimePolicy?, packageName: String?, viewportConfigured: Boolean,
-        viewportMode: String?, fontScaleActive: Boolean, fontMode: String?,
-        flutterSettingsFontEnabled: Boolean, hyperOsNativeFlutterEnabled: Boolean,
-        hookDomainOverride: HookDomainOverride?, debugOverride: DebugFontOverride?,
+        request: BuildRequest,
         packageBuiltinDomains: Set<String>?,
     ): HookExecutionPlan {
+        val policy = request.policy
+        val packageName = request.packageName
+        val viewportConfigured = request.viewportConfigured
+        val viewportMode = request.viewportMode
+        val fontScaleActive = request.fontScaleActive
+        val fontMode = request.fontMode
+        val flutterSettingsFontEnabled = request.flutterSettingsFontEnabled
+        val hyperOsNativeFlutterEnabled = request.hyperOsNativeFlutterEnabled
+        val hookDomainOverride = request.hookDomainOverride
+        val debugOverride = request.debugOverride
         val debug = debugOverride ?: DebugFontOverride.none()
         val systemHooksEnabled = policy?.systemServerHooksEnabled ?: true
+        val requestedViewportMode = ViewportApplyMode.normalize(viewportMode)
         val resolvedViewportMode = if (viewportConfigured) {
             EffectiveModeResolver.resolveViewportMode(viewportMode, systemHooksEnabled)
         } else ViewportApplyMode.OFF
         val viewportEnabledBase =
             shouldInstallViewportRoute(viewportConfigured, viewportMode, resolvedViewportMode)
+        val viewportCompatFallbackEnabled =
+            viewportEnabledBase && requestedViewportMode == ViewportApplyMode.AUTO &&
+                    resolvedViewportMode == ViewportApplyMode.SYSTEM
         val resolvedFontMode = resolveFontMode(policy, fontScaleActive, fontMode)
         val fontRouteEnabled = resolvedFontMode != FontMode.OFF
         val fieldRewriteEnabled = resolvedFontMode == FontMode.FIELD_REWRITE
         val emulationEnabled = resolvedFontMode == FontMode.EMULATION
-        val automaticDomainPlan = FontHookArbitration.resolveDomainPlan(
+        val automaticDomainPlan = Arbitration.resolveDomainPlan(
             fontRouteEnabled,
             fieldRewriteEnabled,
             flutterSettingsFontEnabled,
@@ -74,12 +73,12 @@ object HookExecutionPlanner {
         if (emulationEnabled) automaticDomains = mergeDomains(
             automaticDomains,
             setOf(
-                FontHookDomainRegistry.ID_SYSTEM_SERVER_FONT,
-                FontHookDomainRegistry.ID_ACTIVITY_THREAD_FONT
+                Registry.ID_SYSTEM_SERVER_FONT,
+                Registry.ID_ACTIVITY_THREAD_FONT
             ),
         )
         var builtinDomains =
-            FontHookDomainRegistry.orderedKnownSubset(packageBuiltinDomains.orEmpty())
+            Registry.orderedKnownSubset(packageBuiltinDomains.orEmpty())
         val override = hookDomainOverride ?: HookDomainOverride.automatic()
         val customPathEffective =
             override.customPathEnabled && resolvedFontMode == FontMode.FIELD_REWRITE
@@ -88,10 +87,10 @@ object HookExecutionPlanner {
         val shapedDomains = automaticDomains.toMutableSet()
         if (debug.forceFlutterSettings) {
             if (debug.flutterSettingsOnly) shapedDomains.clear()
-            shapedDomains.add(FontHookDomainRegistry.ID_FLUTTER_SETTINGS)
+            shapedDomains.add(Registry.ID_FLUTTER_SETTINGS)
         }
-        if (debug.disableTextViewAbsoluteRewrite) shapedDomains.remove(FontHookDomainRegistry.ID_TEXTVIEW_ABSOLUTE_REWRITE)
-        if (debug.disableActivityThreadFont) shapedDomains.remove(FontHookDomainRegistry.ID_ACTIVITY_THREAD_FONT)
+        if (debug.disableTextViewAbsoluteRewrite) shapedDomains.remove(Registry.ID_TEXTVIEW_ABSOLUTE_REWRITE)
+        if (debug.disableActivityThreadFont) shapedDomains.remove(Registry.ID_ACTIVITY_THREAD_FONT)
         val hookDomainSource: String
         val finalDomains: Set<String>
         if (customPathEffective) {
@@ -104,19 +103,74 @@ object HookExecutionPlanner {
         }
         val domainPlan = HookDomainPlan(
             finalDomains, builtinDomains, override.unknownDomains,
-            hookDomainSource, automaticDomainPlan?.reason ?: "none",
+            hookDomainSource, automaticDomainPlan.reason ?: "none",
         )
         val fontDomainPlan = domainPlan.toFontDomainPlan()
-        val resourcesWrite = !debug.flutterSettingsOnly && (viewportEnabledBase || emulationEnabled)
-        val resourcesImpl =
-            resourcesWrite || (!debug.flutterSettingsOnly && domainPlan.hasResourcesFont())
-        val resourcesRead =
-            !debug.flutterSettingsOnly && (resourcesImpl || domainPlan.hasResourcesFont())
+        /**
+         * Whether the resource-write hooks install.
+         *
+         * This used to require the font emulation mode, which coupled an independent
+         * capability to a font decision: with the font route off, `ResourcesManager` never
+         * installed, so every `Resources` it created kept the unprojected density while the
+         * instances reached through `ResourcesImpl.updateConfiguration` carried the target.
+         * QQ then read two different `Configuration.densityDpi` values for the same process
+         * and killed itself in `GlobalDisplayMetricsManager.checkChangeOfSysDensity`.
+         *
+         * The viewport route needs the same hook for its own reason, so the flag now
+         * answers "does any projection need to write resources", not "is font emulating".
+         */
+        val resourcesWrite =
+            !debug.flutterSettingsOnly && (emulationEnabled || viewportEnabledBase)
+        /**
+         * The primary projection layer.
+         *
+         * `ResourcesImpl` owns the resolved configuration object and resolves once per
+         * resource identity, so it is where a projection belongs in every mode. It also
+         * re-seeds the `Resources` that `ResourcesManager` creates, which is what keeps one
+         * process from holding two different densities.
+         */
+        val resourcesImpl = resourcesWrite || domainPlan.hasResourcesFont()
+        /**
+         * The read route carries viewport only for the compat mode.
+         *
+         * `ResourcesImpl` resolves and caches the projection per Resources identity, so it
+         * is the primary layer for the system mode. Installing the read route there puts
+         * DPIS code on `Resources.getDisplayMetrics()`, which QQ calls from inside its
+         * asynchronous inflater: on device that pushed 147 of its 192 inflate passes back
+         * onto the main thread (208 of 208 stayed asynchronous with DPIS off) and made one
+         * `TextView` construction cost 7.9 ms instead of 1.4 ms.
+         *
+         * `compat` normally keeps the route because its projection is defined as an app-process
+         * read-time rewrite. QQ is the measured exception: its asynchronous inflater pays this
+         * hook on the main thread, while its ResourcesImpl projection already owns the target.
+         * Re-enable the QQ route only if that ResourcesImpl ownership stops holding.
+         */
+        val resourcesReadViewport =
+            !debug.flutterSettingsOnly && viewportEnabledBase &&
+                    (resolvedViewportMode == ViewportApplyMode.COMPAT || viewportCompatFallbackEnabled) &&
+                    !QqCompatReadRoutePolicy.suppressViewportRead(packageName, resolvedViewportMode)
         val readPolicy = ResourcesReadHookPolicy(
-            !debug.flutterSettingsOnly && (viewportEnabledBase || emulationEnabled),
+            resourcesReadViewport,
             !debug.flutterSettingsOnly && fieldRewriteEnabled && domainPlan.hasResourcesFont(),
+            // The font-metrics route is independent of the viewport route: a
+            // font-only process still needs scaledDensity. Viewport work inside
+            // the read hooks stays gated by viewportHandlingEnabled, so enabling
+            // this flag cannot re-open the viewport resolver.
             !debug.flutterSettingsOnly && emulationEnabled && domainPlan.hasResourcesFont(),
         )
+        /**
+         * Install the read hook only when one of its gates can pass.
+         *
+         * The hook is charged to every `Resources.getDisplayMetrics` and
+         * `getConfiguration` call. All three of its gates are decided here, so a process
+         * where none of them passes installs a hook whose every callback returns at the
+         * first check; QQ is that process, and it calls `getDisplayMetrics` from inside
+         * its asynchronous inflater. Staying on [resourcesImpl] instead would install it
+         * for every viewport route, including the ones that resolve nothing there.
+         */
+        val resourcesRead = readPolicy.viewportHandlingEnabled ||
+            readPolicy.configurationFontOverrideEnabled ||
+            readPolicy.metricsTargetFontOverrideEnabled
         val resourcesHooks = resourcesWrite || resourcesImpl || resourcesRead
         val activityThread = domainPlan.hasActivityThreadFont() && !debug.flutterSettingsOnly
         val textView = domainPlan.hasTextViewHooks() && !debug.flutterSettingsOnly
@@ -151,6 +205,8 @@ object HookExecutionPlanner {
             domainPlan,
             reason,
             resolvedViewportMode,
+            requestedViewportMode,
+            viewportCompatFallbackEnabled,
             toFontApplyMode(resolvedFontMode),
             debug.forceFlutterSettings,
             debug.flutterSettingsOnly,
@@ -248,23 +304,23 @@ object HookExecutionPlanner {
         if (debug.disableActivityThreadFont) add("disable-activity-thread-font")
     }.joinToString("+").ifEmpty { "none" }
 
-    private fun toDomainSet(plan: FontHookArbitration.FontDomainPlan?): Set<String> = buildSet {
+    private fun toDomainSet(plan: Arbitration.FontDomainPlan?): Set<String> = buildSet {
         if (plan == null) return@buildSet
-        if (plan.resourcesFontEnabled) add(FontHookDomainRegistry.ID_RESOURCES_FONT)
-        if (plan.textViewSpRewriteEnabled) add(FontHookDomainRegistry.ID_TEXTVIEW_SP_REWRITE)
-        if (plan.textViewAbsoluteRewriteEnabled) add(FontHookDomainRegistry.ID_TEXTVIEW_ABSOLUTE_REWRITE)
-        if (plan.textViewCurrentPxFallbackEnabled) add(FontHookDomainRegistry.ID_TEXTVIEW_CURRENT_PX_FALLBACK)
-        if (plan.paintFallbackEnabled) add(FontHookDomainRegistry.ID_PAINT_TEXT_SIZE_FALLBACK)
-        if (plan.webViewTextZoomEnabled) add(FontHookDomainRegistry.ID_WEBVIEW_TEXT_ZOOM)
-        if (plan.flutterSettingsEnabled) add(FontHookDomainRegistry.ID_FLUTTER_SETTINGS)
-        if (plan.hyperOsNativeFlutterEnabled) add(FontHookDomainRegistry.ID_HYPEROS_NATIVE_FLUTTER)
-    }.let(FontHookDomainRegistry::orderedKnownSubset)
+        if (plan.resourcesFontEnabled) add(Registry.ID_RESOURCES_FONT)
+        if (plan.textViewSpRewriteEnabled) add(Registry.ID_TEXTVIEW_SP_REWRITE)
+        if (plan.textViewAbsoluteRewriteEnabled) add(Registry.ID_TEXTVIEW_ABSOLUTE_REWRITE)
+        if (plan.textViewCurrentPxFallbackEnabled) add(Registry.ID_TEXTVIEW_CURRENT_PX_FALLBACK)
+        if (plan.paintFallbackEnabled) add(Registry.ID_PAINT_TEXT_SIZE_FALLBACK)
+        if (plan.webViewTextZoomEnabled) add(Registry.ID_WEBVIEW_TEXT_ZOOM)
+        if (plan.flutterSettingsEnabled) add(Registry.ID_FLUTTER_SETTINGS)
+        if (plan.hyperOsNativeFlutterEnabled) add(Registry.ID_HYPEROS_NATIVE_FLUTTER)
+    }.let(Registry::orderedKnownSubset)
 
     private fun mergeDomains(left: Set<String>, right: Set<String>) =
-        FontHookDomainRegistry.orderedKnownSubset(left + right)
+        Registry.orderedKnownSubset(left + right)
 
     private fun filterDomainsForResolvedMode(domains: Set<String>, mode: FontMode): Set<String> =
-        FontHookDomainRegistry.orderedKnownSubset(domains).toMutableSet().apply {
-            if (mode != FontMode.EMULATION) remove(FontHookDomainRegistry.ID_ACTIVITY_THREAD_FONT)
+        Registry.orderedKnownSubset(domains).toMutableSet().apply {
+            if (mode != FontMode.EMULATION) remove(Registry.ID_ACTIVITY_THREAD_FONT)
         }
 }
