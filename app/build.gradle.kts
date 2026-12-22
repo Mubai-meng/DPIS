@@ -6,7 +6,10 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.aboutlibraries)
     alias(libs.plugins.androidx.baselineprofile)
-    jacoco
+}
+
+if (providers.gradleProperty("enableKover").map { it.equals("true", ignoreCase = true) }.orElse(false).get()) {
+    apply(from = "kover.gradle.kts")
 }
 
 private val appVersionName = "2.3.3" // x-release-please-version
@@ -95,15 +98,15 @@ private val gitDirty = gitValue("status", "--porcelain").isNotEmpty()
 private val buildVariant = "flavor-specific"
 private val buildTime = Instant.now().toString()
 private val debugVersionName = if (debugBuildNumber > 0) "$appVersionName-debug.r$debugBuildNumber" else resolvedVersionName
-private val DEBUG_VERSION_CODE_MAX = 2_100_000_000
-private val DEBUG_BUILD_NUMBER_MAX = 9_999
+private val debugVersionCodeMax = 2_100_000_000
+private val debugBuildNumberMax = 9_999
 private val debugVersionCode = if (debugBuildNumber > 0) {
-    require(debugBuildNumber <= DEBUG_BUILD_NUMBER_MAX) {
-        "Debug build number must stay in 1..$DEBUG_BUILD_NUMBER_MAX: $debugBuildNumber"
+    require(debugBuildNumber <= debugBuildNumberMax) {
+        "Debug build number must stay in 1..$debugBuildNumberMax: $debugBuildNumber"
     }
     val encoded = resolvedVersionCode.toLong() * 10_000L + debugBuildNumber
-    require(encoded <= DEBUG_VERSION_CODE_MAX) {
-        "Debug versionCode $encoded exceeds Android limit $DEBUG_VERSION_CODE_MAX " +
+    require(encoded <= debugVersionCodeMax) {
+        "Debug versionCode $encoded exceeds Android limit $debugVersionCodeMax " +
             "(base=$resolvedVersionCode, build=$debugBuildNumber)"
     }
     encoded.toInt()
@@ -177,12 +180,22 @@ private fun semVerToVersionCode(version: String): Int {
     return major * 10_000 + minor * 100 + patch
 }
 
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors.set(true)
+        extraWarnings.set(true)
+        // YukiHook's KotlinPoet output uses explicit public modifiers; generated
+        // sources are outside this project's control and are excluded from -Werror.
+        freeCompilerArgs.add("-Xwarning-level=REDUNDANT_VISIBILITY_MODIFIER:disabled")
+    }
+}
+
 android {
     // Keep SDK, Java, packaging, and flavor conventions local while DPIS remains
     // a single-module app. If more Android modules appear, move these shared
     // defaults into a small convention plugin instead of duplicating them.
-    namespace = "com.dpis.module"
-    // Compose Material3 1.5 alpha is built against API 37; runtime targeting remains API 36.
+    namespace = "io.github.kwensiu.dpis"
+    // Current AndroidX libraries require API 37 to compile; runtime targeting remains API 36.
     compileSdk = 37
     buildToolsVersion = "36.1.0"
     ndkVersion = resolvedNdkVersion
@@ -208,7 +221,7 @@ android {
         buildConfigField("boolean", "DPIS_GIT_DIRTY", gitDirty.toString())
         buildConfigField("int", "DPIS_BUILD_NUMBER", debugBuildNumber.toString())
         buildConfigField("String", "DPIS_BUILD_VARIANT", "\"$buildVariant\"")
-        testInstrumentationRunner = "com.dpis.module.DpisTestRunner"
+        testInstrumentationRunner = "io.github.kwensiu.dpis.DpisTestRunner"
         buildConfigField(
             "String",
             "GITHUB_RELEASES_API_URL",
@@ -226,6 +239,14 @@ android {
                     arguments += "-DCMAKE_MAKE_PROGRAM=$cmakeMakeProgram"
                 }
             }
+        }
+    }
+
+    // AppLocaleManager changes the app's resource configuration at runtime, so
+    // retain all translations in the base APK instead of language config APKs.
+    bundle {
+        language {
+            enableSplit = false
         }
     }
 
@@ -305,6 +326,8 @@ android {
 
     lint {
         lintConfig = file("lint.xml")
+        abortOnError = true
+        warningsAsErrors = true
     }
 
     externalNativeBuild {
@@ -374,50 +397,11 @@ tasks.register<Test>("testDebugUnitTest") {
 }
 
 tasks.register("testAllDebugUnitTests") {
-    dependsOn("testModernDebugUnitTest")
+    dependsOn("testModernDebugUnitTest", ":architecture-tests:test")
 }
 
-val jacocoModernDebugUnitTestReport = tasks.register<JacocoReport>(
-    "jacocoModernDebugUnitTestReport"
-) {
-    dependsOn("testModernDebugUnitTest")
-    description = "Generates the XML coverage report used by SonarQube for Modern Debug."
-    group = "verification"
-
-    val modernDebugClassDirectories = files(
-        layout.buildDirectory.dir(
-            "intermediates/javac/modernDebug/compileModernDebugJavaWithJavac/classes"
-        ),
-        layout.buildDirectory.dir(
-            "intermediates/built_in_kotlinc/modernDebug/compileModernDebugKotlin/classes"
-        )
-    )
-    classDirectories.setFrom(
-        modernDebugClassDirectories.asFileTree.matching {
-            exclude(
-                "**/R.class",
-                "**/R$*.class",
-                "**/BuildConfig.*",
-                "**/Manifest*.*",
-                "**/*_Factory.class",
-                "**/*_MembersInjector.class"
-            )
-        }
-    )
-    sourceDirectories.setFrom(
-        files(
-            "src/main/java",
-            "src/modern/java"
-        )
-    )
-    executionData.setFrom(
-        layout.buildDirectory.file("jacoco/testModernDebugUnitTest.exec")
-    )
-    reports {
-        xml.required.set(true)
-        html.required.set(false)
-        csv.required.set(false)
-    }
+tasks.named("check") {
+    dependsOn(":architecture-tests:test")
 }
 
 tasks.configureEach {
@@ -435,7 +419,7 @@ if (releaseTasksRequested && !hasReleaseSigningConfig) {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(project(":runtime-install-policy"))
+    implementation(libs.androidx.lifecycle.runtime)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.profileinstaller)
     platform(libs.yukihook.bom).apply {
@@ -466,11 +450,17 @@ dependencies {
     implementation(libs.wear.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
+    constraints {
+        // AGP aligns AndroidTest runtime with the tested app. Match Espresso's
+        // requirements for these existing transitives without adding dependencies to the APK.
+        addProvider("debugRuntimeOnly", libs.errorprone.annotations)
+        addProvider("debugRuntimeOnly", libs.androidx.concurrent.futures)
+    }
     testImplementation(libs.junit4)
     testImplementation(libs.kotest.property)
     // Local JVM tests otherwise resolve Android's org.json stubs, which throw
     // for normal JSONObject mutations used by the backup codec.
-    testImplementation("org.json:json:20250517")
+    testImplementation(libs.json)
     "testModernCompileOnly"(libs.libxposed.api)
     "testModernRuntimeOnly"(libs.libxposed.api)
     androidTestImplementation(platform(libs.compose.bom))

@@ -1,7 +1,7 @@
 # Shared Boundaries
 
 Use this reference when a task adds or changes shared code under
-`app/src/main/java/com/dpis/module/`, or when a new shared helper is proposed.
+`app/src/main/java/io/github/kwensiu/dpis/`, or when a new shared helper is proposed.
 
 ## Goal
 

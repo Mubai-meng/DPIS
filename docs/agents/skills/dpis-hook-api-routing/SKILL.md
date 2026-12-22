@@ -13,7 +13,7 @@ decisions explicit.
 
 Use this skill before work involving:
 
-- hook implementation under `app/src/modern/java/` or shared hook infrastructure under `app/src/main/java/com/dpis/module/`
+- hook implementation under `app/src/modern/java/` or shared hook infrastructure under `app/src/main/java/io/github/kwensiu/dpis/`
 - changes to shared runtime code that affects hook installation, callbacks, or capability gating
 - deciding whether a new libxposed API or capability should be used or gated off
 - diagnosing why a hook works on one framework/API level but not another

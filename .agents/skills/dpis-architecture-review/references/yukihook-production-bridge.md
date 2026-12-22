@@ -64,12 +64,12 @@ configuration 名称和现有版本目录 alias。所给证据未包含完整声
 
 ## 4. Modern 桥接
 
-已知入口位置为 `app/src/modern/java/com/dpis/module/entry/ModernHookEntry.kt`，实际存在与否以当前仓库为准。已知类型：
+已知入口位置为 `app/src/modern/java/io/github/kwensiu/dpis/entry/ModernHookEntry.kt`，实际存在与否以当前仓库为准。已知类型：
 
 ```text
 com.highcapable.yukihookapi.annotation.xposed.YukiHookLibXposedEntry
 com.highcapable.yukihookapi.hook.xposed.YukiHookXposedModule
-com.dpis.module.ModuleMain
+io.github.kwensiu.dpis.ModuleMain
 ```
 
 配置约束：
@@ -89,8 +89,8 @@ com.dpis.module.ModuleMain
 历史 Modern `java_init.list` 的有效结构：
 
 ```text
-com.dpis.module.entry.ModernHookEntry_YukiHookXposedInit
-com.dpis.module.ModuleMain
+io.github.kwensiu.dpis.entry.ModernHookEntry_YukiHookXposedInit
+io.github.kwensiu.dpis.ModuleMain
 ```
 
 这是 Compiler 设计的 wrapper 加业务 entry，两行本身不证明重复安装。核验生成 wrapper 是否只承担框架接线，以及业务

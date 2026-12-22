@@ -70,7 +70,7 @@ For module/package layout changes, document dependency direction and one owner p
 - Contracts express package/process/scope/capability/install intent; they do not own framework parameters or recompute domain rules.
 - Domain owns viewport/font/resource policy; runtime owns configuration, route, generation, settled target, and timing; platform owns Android reads/writes; diagnostics owns markers and snapshots.
 
-Use `Module`, `Adapter`, and `Coordinator` only for real roles. Avoid `Manager`, `Helper`, `Utils`, and `Common` buckets and redundant `Dpis`/`Yuki` prefixes. Keep paths from `com/dpis/module` within three responsibility segments unless the new owner, dependency direction, and removal/merge condition are explicit. Temporary compatibility layers need a deletion condition and no permanent alias.
+Use `Module`, `Adapter`, and `Coordinator` only for real roles. Avoid `Manager`, `Helper`, `Utils`, and `Common` buckets and redundant `Dpis`/`Yuki` prefixes. Keep paths from `io/github/kwensiu/dpis` within three responsibility segments unless the new owner, dependency direction, and removal/merge condition are explicit. Temporary compatibility layers need a deletion condition and no permanent alias.
 
 ### Architecture document
 
