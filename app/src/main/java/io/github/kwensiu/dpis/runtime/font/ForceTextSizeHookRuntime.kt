@@ -9,6 +9,7 @@ import io.github.kwensiu.dpis.fonts.runtime.FieldRewriteMath
 import io.github.kwensiu.dpis.fonts.runtime.MutationScheduler
 import io.github.kwensiu.dpis.fonts.hookdomain.Arbitration
 import io.github.kwensiu.dpis.fonts.hookdomain.Arbitration.FontDomainPlan
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.runtime.ProcessScopedInstallGate
 import io.github.kwensiu.dpis.runtime.font.ForceTextSizeDiagnostics.bridgeLog
 import io.github.kwensiu.dpis.runtime.font.ForceTextSizeDiagnostics.buildFontLogKey
@@ -85,29 +86,62 @@ object ForceTextSizeHookRuntime {
             return
         }
         synchronized(ForceTextSizeHookRuntime::class.java) {
-            val targetPercent =
+            val baseTargetPercent =
                 if (ProcessScopedInstallGate.isInstalledForCurrentProcess(installedPid)) {
                     null
                 } else {
                     resolveFieldRewriteTargetPercent(store, packageName)
                 } ?: return
-            val factor = TextSizePolicy.factorForTargetPercent(targetPercent)
-            val multiplyPixels = TextSizePolicy.isScaleFactorActive(factor)
-            val installCurrentPxFallbacks = multiplyPixels &&
+            val spTargetPercent = FontScaleOverride.resolveDomainScalePercent(
+                store,
+                packageName,
+                Registry.ID_TEXTVIEW_SP_REWRITE,
+            ) ?: baseTargetPercent
+            val absoluteTargetPercent = FontScaleOverride.resolveDomainScalePercent(
+                store,
+                packageName,
+                Registry.ID_TEXTVIEW_ABSOLUTE_REWRITE,
+            ) ?: baseTargetPercent
+            val currentPxTargetPercent = FontScaleOverride.resolveDomainScalePercent(
+                store,
+                packageName,
+                Registry.ID_TEXTVIEW_CURRENT_PX_FALLBACK,
+            ) ?: baseTargetPercent
+            val paintTargetPercent = FontScaleOverride.resolveDomainScalePercent(
+                store,
+                packageName,
+                Registry.ID_PAINT_TEXT_SIZE_FALLBACK,
+            ) ?: baseTargetPercent
+            val spFactor = TextSizePolicy.factorForTargetPercent(spTargetPercent)
+            val absoluteFactor = TextSizePolicy.factorForTargetPercent(absoluteTargetPercent)
+            val currentPxFactor = TextSizePolicy.factorForTargetPercent(currentPxTargetPercent)
+            val paintFactor = TextSizePolicy.factorForTargetPercent(paintTargetPercent)
+            val currentPxActive = TextSizePolicy.isScaleFactorActive(currentPxFactor)
+            val paintActive = TextSizePolicy.isScaleFactorActive(paintFactor)
+            val installCurrentPxFallbacks = currentPxActive &&
                 TextSizePolicy.shouldInstallCurrentPxTextViewFallbacks(domainPlan)
-            val installPaintFallback = multiplyPixels && (domainPlan == null || domainPlan.paintFallbackEnabled)
+            val installPaintFallback = paintActive &&
+                (domainPlan == null || domainPlan.paintFallbackEnabled)
             verboseFontLogsEnabled = isVerboseFontLogsEnabled(store)
             val bootClassLoader = ClassLoader.getSystemClassLoader()
             val textViewClass = Class.forName("android.widget.TextView", false, bootClassLoader)
             TextViewTextSizeHookInstaller.install(
-                xposed, textViewClass, factor, targetPercent, packageName, domainPlan, apiCapabilities
+                xposed,
+                textViewClass,
+                spFactor,
+                spTargetPercent,
+                absoluteFactor,
+                absoluteTargetPercent,
+                packageName,
+                domainPlan,
+                apiCapabilities
             )
             if (installCurrentPxFallbacks) {
                 installTextAppearanceHooks(
                     xposed,
                     textViewClass,
-                    factor,
-                    targetPercent,
+                    currentPxFactor,
+                    currentPxTargetPercent,
                     packageName,
                     domainPlan,
                     apiCapabilities
@@ -115,13 +149,13 @@ object ForceTextSizeHookRuntime {
                 installTextViewAttachHook(
                     xposed,
                     textViewClass,
-                    factor,
-                    targetPercent,
+                    currentPxFactor,
+                    currentPxTargetPercent,
                     packageName,
                     domainPlan,
                     apiCapabilities
                 )
-            } else if (multiplyPixels) {
+            } else if (currentPxActive) {
                 logIfChanged(
                     buildFontLogKey(packageName, "textview-current-px-fallback-suppressed"),
                     "DPIS_FONT TextView current-px fallbacks suppressed: reason="
@@ -131,12 +165,12 @@ object ForceTextSizeHookRuntime {
             if (installPaintFallback) {
                 installPaintTextSizeHooks(
                     xposed,
-                    factor,
-                    targetPercent,
+                    paintFactor,
+                    paintTargetPercent,
                     packageName,
                     apiCapabilities
                 )
-            } else if (multiplyPixels) {
+            } else if (paintActive) {
                 // Paint/TextPaint cannot reliably tell whether incoming sizes were already
                 // handled by Resources, WebView, or TextView domains, so keep it as a last fallback.
                 logIfChanged(
@@ -149,8 +183,8 @@ object ForceTextSizeHookRuntime {
                 installExpressionTextSetTextHook(
                     xposed,
                     textViewClass,
-                    factor,
-                    targetPercent,
+                    currentPxFactor,
+                    currentPxTargetPercent,
                     packageName,
                     domainPlan,
                     apiCapabilities

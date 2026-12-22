@@ -52,4 +52,20 @@ internal object TextSizePolicy {
         val targetPx = sizeSp * density
         return if (kotlin.math.abs(targetPx - incomingPx) > FontScaleOverride.EPSILON) targetPx else 0f
     }
+
+    /**
+     * Removes the Resources scaledDensity factor from an SP-converted px value so a
+     * domain-specific target percent can be applied to the unscaled base instead of
+     * compounding with the resources_font scale.
+     */
+    fun unscaledSpBasePx(
+        convertedPx: Float,
+        density: Float,
+        scaledDensity: Float,
+    ): Float {
+        if (convertedPx <= 0f || density <= 0f || scaledDensity <= 0f) return convertedPx
+        val scaledDensityRatio = scaledDensity / density
+        if (scaledDensityRatio <= 0f) return convertedPx
+        return convertedPx / scaledDensityRatio
+    }
 }

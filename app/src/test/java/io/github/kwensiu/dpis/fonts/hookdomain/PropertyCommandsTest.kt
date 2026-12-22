@@ -30,6 +30,26 @@ class PropertyCommandsTest {
     }
 
     @Test
+    fun publishCarriesPerDomainScalesThroughV3Encoding() {
+        assertEquals(
+            "setprop 'debug.dpis.hookdomains.0.0b666619' 'v3:a44631ddc484:34:0=150,5=200'; " +
+                    "setprop 'persist.debug.dpis.hookdomains.0.0b666619' 'v3:a44631ddc484:34:0=150,5=200' || true",
+            PropertyCommands.buildPublish(
+                TEST_PACKAGE_NAME,
+                setOf(
+                    Registry.ID_RESOURCES_FONT,
+                    Registry.ID_WEBVIEW_TEXT_ZOOM,
+                ),
+                0,
+                mapOf(
+                    Registry.ID_RESOURCES_FONT to 150,
+                    Registry.ID_WEBVIEW_TEXT_ZOOM to 200,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun clearWritesAutomaticMarker() {
         assertEquals(
             "setprop 'debug.dpis.hookdomains.0.0b666619' '0'; " +

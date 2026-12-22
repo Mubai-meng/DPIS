@@ -466,6 +466,13 @@
     <string name="dialog_font_hook_domains_unknown_group">未知链路</string>
     <string name="dialog_font_hook_domains_font_disabled_hint">请先切换字体缩放为兼容模式</string>
     <string name="dialog_font_hook_domains_restore_button">恢复推荐配置</string>
+    <string name="dialog_font_hook_domain_scale_inherited">全局</string>
+    <string name="dialog_font_hook_domain_scale_value">%1$d%%</string>
+    <string name="dialog_font_hook_domain_scale_title">%1$s 缩放数值</string>
+    <string name="dialog_font_hook_domain_scale_description">留空则跟随应用字体缩放。</string>
+    <string name="dialog_font_hook_domain_scale_input_label">缩放百分比（%1$d–%2$d）</string>
+    <string name="dialog_font_hook_domain_scale_invalid">请输入 %1$d 到 %2$d 之间的数值</string>
+    <string name="dialog_font_hook_domain_scale_follow_global">跟随全局</string>
     <string name="dialog_font_hook_group_resources">资源配置</string>
     <string name="dialog_font_hook_group_text_view_fallback">文本视图回退</string>
     <string name="dialog_font_hook_group_web">网页</string>

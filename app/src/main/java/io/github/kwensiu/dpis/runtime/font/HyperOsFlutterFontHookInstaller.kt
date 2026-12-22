@@ -13,6 +13,7 @@ import android.view.View
 import io.github.kwensiu.dpis.BuildConfig
 import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.diagnostics.DpisLog
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.fonts.library.file.FlutterTypefaceAssetResolver
 import io.github.kwensiu.dpis.fonts.library.file.FlutterTypefaceAssetResolver.Resolved
 import io.github.kwensiu.dpis.fonts.library.store.LibraryStore
@@ -121,10 +122,15 @@ class HyperOsFlutterFontHookInstaller private constructor() {
             store: DpisConfigStore?,
         ) {
             if (store == null || packageName == null) return
-            val targetFontScalePercent = store.getTargetFontScalePercent(packageName)
-            if (targetFontScalePercent == null || targetFontScalePercent <= 0) return
+            val baseFontScalePercent = store.getTargetFontScalePercent(packageName)
+            if (baseFontScalePercent == null || baseFontScalePercent <= 0) return
             val targetFontMode = store.getTargetFontApplyMode(packageName)
             if (!FontApplyMode.isEnabled(targetFontMode)) return
+            val targetFontScalePercent = FontScaleOverride.resolveDomainScalePercent(
+                store,
+                packageName,
+                Registry.ID_HYPEROS_NATIVE_FLUTTER,
+            ) ?: baseFontScalePercent
             installConfigured(xposed, packageName, targetFontScalePercent, true, "font-scale")
         }
 

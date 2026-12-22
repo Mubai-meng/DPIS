@@ -101,6 +101,76 @@ class PropertyBridgeTest {
         assertFalse(mismatched.customPathEnabled)
     }
 
+    @Test
+    fun v3ValueRoundTripsScalesOnlyForEnabledKnownDomains() {
+        val enabled = setOf(
+            Registry.ID_RESOURCES_FONT,
+            Registry.ID_WEBVIEW_TEXT_ZOOM,
+        )
+        val scales = mapOf(
+            Registry.ID_RESOURCES_FONT to 150,
+            Registry.ID_WEBVIEW_TEXT_ZOOM to 200,
+            Registry.ID_TEXTVIEW_SP_REWRITE to 120,
+            Registry.ID_PAINT_TEXT_SIZE_FALLBACK to 999,
+        )
+
+        val value = PropertyBridge.encodeOverrideValue(TEST_PACKAGE_NAME, enabled, scales)
+        val parsed = PropertyBridge.parseOverrideValueForTest(TEST_PACKAGE_NAME, value)
+
+        assertEquals("v3:a44631ddc484:34:0=150,5=200", value)
+        assertTrue(parsed.customPathEnabled)
+        assertEquals(enabled, parsed.enabledKnownDomains)
+        assertEquals(
+            mapOf(
+                Registry.ID_RESOURCES_FONT to 150,
+                Registry.ID_WEBVIEW_TEXT_ZOOM to 200,
+            ),
+            parsed.domainScalePercents,
+        )
+    }
+
+    @Test
+    fun v3ValueFallsBackToV2WhenNoEnabledDomainCarriesAValidScale() {
+        val value = PropertyBridge.encodeOverrideValue(
+            TEST_PACKAGE_NAME,
+            setOf(Registry.ID_RESOURCES_FONT),
+            mapOf(
+                Registry.ID_TEXTVIEW_SP_REWRITE to 150,
+                Registry.ID_RESOURCES_FONT to 400,
+            ),
+        )
+
+        assertEquals("v2:a44631ddc484:2", value)
+    }
+
+    @Test
+    fun v3ValueRejectsMismatchedPackageCheckAndMalformedScales() {
+        val mismatched = PropertyBridge.parseOverrideValueForTest(
+            TEST_PACKAGE_NAME,
+            "v3:000000000000:34:0=150,5=200",
+        )
+        val zeroMask = PropertyBridge.parseOverrideValueForTest(
+            TEST_PACKAGE_NAME,
+            "v3:a44631ddc484:0:0=150",
+        )
+        val partial = PropertyBridge.parseOverrideValueForTest(
+            TEST_PACKAGE_NAME,
+            "v3:a44631ddc484:34:0=200,5=abc,99=200,1=150,0=10",
+        )
+
+        assertFalse(mismatched.customPathEnabled)
+        assertFalse(zeroMask.customPathEnabled)
+        assertTrue(partial.customPathEnabled)
+        assertEquals(
+            setOf(Registry.ID_RESOURCES_FONT, Registry.ID_WEBVIEW_TEXT_ZOOM),
+            partial.enabledKnownDomains,
+        )
+        assertEquals(
+            mapOf(Registry.ID_RESOURCES_FONT to 200),
+            partial.domainScalePercents,
+        )
+    }
+
     private companion object {
         const val TEST_PACKAGE_NAME = "com.example.dpis.test"
     }

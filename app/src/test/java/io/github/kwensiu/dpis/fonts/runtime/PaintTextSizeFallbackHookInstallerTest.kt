@@ -39,6 +39,57 @@ class PaintTextSizeFallbackHookInstallerTest {
     }
 
     @Test
+    fun unscaledSpBaseRemovesScaledDensityBeforeApplyingDomainFactor() {
+        assertEquals(
+            25f,
+            TextSizePolicy.unscaledSpBasePx(30f, density = 2f, scaledDensity = 2.4f),
+            0.0001f,
+        )
+        assertEquals(
+            30f,
+            TextSizePolicy.unscaledSpBasePx(30f, density = 2f, scaledDensity = 2f),
+            0.0001f,
+        )
+        assertEquals(
+            30f,
+            TextSizePolicy.unscaledSpBasePx(30f, density = 0f, scaledDensity = 2f),
+            0.0001f,
+        )
+        assertEquals(
+            0f,
+            TextSizePolicy.unscaledSpBasePx(0f, density = 2f, scaledDensity = 2.4f),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun domainScaleOverridesBasePercentOnlyForEnabledCustomDomain() {
+        val pkg = "com.max.xiaoheihe"
+        val store = DpisConfigStore(FakePrefs()).apply {
+            setTargetFontScalePercent(pkg, 150)
+            setTargetFontApplyMode(pkg, FontApplyMode.FIELD_REWRITE)
+            setPackageFontHookDomainsRaw(pkg, "paint_text_size_fallback=200,resources_font=120")
+        }
+
+        assertEquals(
+            200,
+            PaintTextSizeFallbackHookInstaller.resolveFieldRewriteDomainTargetPercent(
+                store,
+                pkg,
+                "paint_text_size_fallback",
+            ),
+        )
+        assertEquals(
+            150,
+            PaintTextSizeFallbackHookInstaller.resolveFieldRewriteDomainTargetPercent(
+                store,
+                pkg,
+                "textview_sp_rewrite",
+            ),
+        )
+    }
+
+    @Test
     fun leavesSystemEmulationToItsOwnRoutes() {
         val store = DpisConfigStore(FakePrefs()).apply {
             setTargetFontScalePercent("com.max.xiaoheihe", 150)

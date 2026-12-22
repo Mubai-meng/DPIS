@@ -11,7 +11,7 @@ class FontRuntimePropertySyncerTest {
     fun fieldRewritePublishesForceFontWithoutSystemEmulation() {
         assertEquals(
             FontRuntimePropertySyncer.buildTargetCommandForTest("com.miui.gallery", 200, FontApplyMode.FIELD_REWRITE, false, 0),
-            expectedFontCommand("0", "field_rewrite", "200"),
+            expectedFontCommand("0", "field_rewrite", "200", "0"),
         )
     }
 
@@ -19,7 +19,7 @@ class FontRuntimePropertySyncerTest {
     fun systemEmulationPublishesCompatFontAndClearsForceFontWhenNativeHookIsOff() {
         assertEquals(
             FontRuntimePropertySyncer.buildTargetCommandForTest("com.miui.gallery", 200, FontApplyMode.SYSTEM_EMULATION, false, 0),
-            expectedFontCommand("200", "system_emulation", "0"),
+            expectedFontCommand("200", "system_emulation", "0", "0"),
         )
     }
 
@@ -27,7 +27,23 @@ class FontRuntimePropertySyncerTest {
     fun nativeHookPublishesForceFontForEnabledFontModes() {
         assertEquals(
             FontRuntimePropertySyncer.buildTargetCommandForTest("com.miui.gallery", 200, FontApplyMode.SYSTEM_EMULATION, true, 0),
-            expectedFontCommand("200", "system_emulation", "200"),
+            expectedFontCommand("200", "system_emulation", "200", "200"),
+        )
+    }
+
+    @Test
+    fun nativeHookPublishesDomainSpecificNativeFontPercent() {
+        assertEquals(
+            FontRuntimePropertySyncer.buildTargetCommandForTest(
+                "com.miui.gallery", 200, FontApplyMode.FIELD_REWRITE, true, 0, 175
+            ),
+            expectedFontCommand("0", "field_rewrite", "200", "175"),
+        )
+        assertEquals(
+            FontRuntimePropertySyncer.buildTargetCommandForTest(
+                "com.miui.gallery", 200, FontApplyMode.SYSTEM_EMULATION, true, 0, 175
+            ),
+            expectedFontCommand("200", "system_emulation", "200", "175"),
         )
     }
 
@@ -79,15 +95,26 @@ class FontRuntimePropertySyncerTest {
         assertEquals("0", assignments[17])
         assertEquals("debug.dpis.rustbin.0.a55b5fe1", assignments[18])
         assertEquals("0", assignments[19])
+        assertEquals("debug.dpis.nativefont.0.a55b5fe1", assignments[20])
+        assertEquals("0", assignments[21])
+        assertEquals("persist.debug.dpis.nativefont.0.a55b5fe1", assignments[22])
+        assertEquals("0", assignments[23])
     }
 
-    private fun expectedFontCommand(compatFont: String, mode: String, forceFont: String) =
+    private fun expectedFontCommand(
+        compatFont: String,
+        mode: String,
+        forceFont: String,
+        nativeFont: String = "0",
+    ) =
             "setprop 'debug.dpis.compatfont.0.a55b5fe1' '$compatFont'; " +
             "setprop 'persist.debug.dpis.compatfont.0.a55b5fe1' '$compatFont' || true; " +
             "setprop 'debug.dpis.fontmode.0.a55b5fe1' '$mode'; " +
             "setprop 'persist.debug.dpis.fontmode.0.a55b5fe1' '$mode' || true; " +
             "setprop 'debug.dpis.forcefont.0.a55b5fe1' '$forceFont'; " +
-            "setprop 'persist.debug.dpis.forcefont.0.a55b5fe1' '$forceFont' || true"
+            "setprop 'persist.debug.dpis.forcefont.0.a55b5fe1' '$forceFont' || true; " +
+            "setprop 'debug.dpis.nativefont.0.a55b5fe1' '$nativeFont'; " +
+            "setprop 'persist.debug.dpis.nativefont.0.a55b5fe1' '$nativeFont' || true"
 
     private fun expectedClearFontScaleCommand() =
         "setprop 'debug.dpis.font.0.a55b5fe1' '0'; " +

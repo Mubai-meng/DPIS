@@ -3,9 +3,15 @@ package io.github.kwensiu.dpis.fonts.hookdomain
 /** Builds shell commands that publish per-package font hook-domain overrides. */
 internal object PropertyCommands {
     @JvmStatic
-    fun buildPublish(packageName: String, enabledKnownDomains: Set<String>, userId: Int): String {
+    @JvmOverloads
+    fun buildPublish(
+        packageName: String,
+        enabledKnownDomains: Set<String>,
+        userId: Int,
+        domainScalePercents: Map<String, Int>? = null,
+    ): String {
         val value =
-            PropertyBridge.encodeOverrideValue(packageName, enabledKnownDomains)
+            PropertyBridge.encodeOverrideValue(packageName, enabledKnownDomains, domainScalePercents)
         return buildSetCommand(
             PropertyBridge.propertyNameForPackage(packageName, userId),
             value

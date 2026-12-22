@@ -16,7 +16,16 @@ class RuntimePropertyInstallCleanupTest {
     @Test
     fun clearsOnlyWhitelistedPropertiesForTheCurrentOwner() {
         val prefs = FakePrefs()
-        val zeroFields = listOf("vp", "vpscale", "vpcfg", "forcefont", "compatfont", "typeface", "hookdomains")
+        val zeroFields = listOf(
+            "vp",
+            "vpscale",
+            "vpcfg",
+            "forcefont",
+            "nativefont",
+            "compatfont",
+            "typeface",
+            "hookdomains",
+        )
         val offFields = listOf("vptype", "vpmode", "fontmode")
         val expected = buildMap {
             for (persistent in listOf(false, true)) {

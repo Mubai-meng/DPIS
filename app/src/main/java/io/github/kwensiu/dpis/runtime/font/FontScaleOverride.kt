@@ -6,7 +6,9 @@ import android.util.TypedValue
 import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.diagnostics.RuntimeHotPathEvents
 import io.github.kwensiu.dpis.diagnostics.device.RuntimeTransport
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.hooks.FontRouteDecision
+import io.github.kwensiu.dpis.hooks.HookDomainOverrideStore
 import io.github.kwensiu.dpis.hooks.ProcessRuntimeSnapshotRegistry
 import io.github.kwensiu.dpis.fonts.runtime.FontApplyMode
 import io.github.kwensiu.dpis.viewport.DensityOverride
@@ -34,11 +36,49 @@ object FontScaleOverride {
         }
     }
 
+    /**
+     * A per-domain scale configured in the custom hook chain, or null to follow the
+     * app font scale. Unknown/disabled domains and invalid values are ignored.
+     */
+    @JvmStatic
+    fun resolveDomainScalePercent(
+        store: DpisConfigStore?,
+        packageName: String?,
+        domainId: String,
+    ): Int? {
+        if (store == null || packageName.isNullOrBlank()) return null
+        val override = HookDomainOverrideStore.fromRaw(
+            store.getTargetFontHookDomainsRaw(packageName)
+        )
+        if (!override.customPathEnabled || !override.enabledKnownDomains.contains(domainId)) {
+            return null
+        }
+        return override.domainScalePercents[domainId]
+            ?.takeIf { Registry.isDomainScalePercentValid(it) }
+    }
+
+    /** Active app-process font target for one hook domain, including its own scale override. */
+    @JvmStatic
+    fun resolveActiveDomainTargetPercent(
+        store: DpisConfigStore?,
+        packageName: String,
+        domainId: String,
+    ): Int? {
+        val basePercent = resolveActiveAppTargetPercent(store, packageName) ?: return null
+        return resolveDomainScalePercent(store, packageName, domainId) ?: basePercent
+    }
+
     @JvmStatic
     fun resolve(store: DpisConfigStore?, packageName: String, currentFontScale: Float): Result {
         val original = if (currentFontScale > 0f) currentFontScale else 1.0f
-        val targetPercent =
+        val basePercent =
             if (store != null) store.getTargetFontScalePercent(packageName) else null
+        val targetPercent = if (store != null && basePercent != null) {
+            resolveDomainScalePercent(store, packageName, Registry.ID_RESOURCES_FONT)
+                ?: basePercent
+        } else {
+            basePercent
+        }
         val mode = if (store != null)
             store.getTargetFontApplyMode(packageName)
         else
@@ -208,16 +248,12 @@ object FontScaleOverride {
         ProcessRuntimeSnapshotRegistry.forPackage(packageName)?.font?.let {
             return it.targetFactor
         }
-        val targetPercent =
-            if (store != null) store.getTargetFontScalePercent(packageName) else null
+        val targetPercent = resolveActiveDomainTargetPercent(
+            store,
+            packageName,
+            Registry.ID_RESOURCES_FONT,
+        )
         if (targetPercent == null || targetPercent <= 0) {
-            return 0f
-        }
-        val mode =
-            if (store != null) store.getTargetFontApplyMode(packageName) else FontApplyMode.OFF
-        val systemHookEnabled = store == null || store.isSystemServerHooksEnabled()
-        val effectiveMode = EffectiveModeResolver.resolveFontMode(mode, systemHookEnabled)
-        if (!FontApplyMode.isEnabled(effectiveMode)) {
             return 0f
         }
         return targetPercent / 100.0f

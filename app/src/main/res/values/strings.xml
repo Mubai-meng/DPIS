@@ -445,6 +445,13 @@ Mini Programs are not supported yet.</string>
     <string name="dialog_font_hook_domains_unknown_group">Unknown chain</string>
     <string name="dialog_font_hook_domains_font_disabled_hint">Switch font scaling to Compat first</string>
     <string name="dialog_font_hook_domains_restore_button">Restore recommended config</string>
+    <string name="dialog_font_hook_domain_scale_inherited">Global</string>
+    <string name="dialog_font_hook_domain_scale_value">%1$d%%</string>
+    <string name="dialog_font_hook_domain_scale_title">%1$s scale</string>
+    <string name="dialog_font_hook_domain_scale_description">Leave empty to follow the app font scale.</string>
+    <string name="dialog_font_hook_domain_scale_input_label">Scale percent (%1$d–%2$d)</string>
+    <string name="dialog_font_hook_domain_scale_invalid">Enter a value between %1$d and %2$d</string>
+    <string name="dialog_font_hook_domain_scale_follow_global">Follow global</string>
     <string name="dialog_font_hook_group_resources">Resource config</string>
     <string name="dialog_font_hook_group_text_view_fallback">TextView fallbacks</string>
     <string name="dialog_font_hook_group_web">Web</string>

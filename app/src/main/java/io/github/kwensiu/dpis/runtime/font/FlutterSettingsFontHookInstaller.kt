@@ -5,6 +5,7 @@ import io.github.kwensiu.dpis.BuildConfig
 import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.diagnostics.DpisLog
 import io.github.kwensiu.dpis.fonts.hookdomain.Arbitration
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.runtime.font.FlutterClassLoaderHooks.installApplicationAttachClassLoaderHook
 import io.github.kwensiu.dpis.runtime.font.FlutterClassLoaderHooks.installApplicationCreateClassLoaderHook
 import io.github.kwensiu.dpis.runtime.font.FlutterClassLoaderHooks.installBaseDexFindClassHook
@@ -89,7 +90,11 @@ object FlutterSettingsFontHookInstaller {
             bridgeProbe("DPIS_FONT flutter-retry-inner exit: already attempted")
             return
         }
-        val targetPercent = FontScaleOverride.resolveActiveAppTargetPercent(store, packageName)
+        val targetPercent = FontScaleOverride.resolveActiveDomainTargetPercent(
+            store,
+            packageName,
+            Registry.ID_FLUTTER_SETTINGS,
+        )
         if (targetPercent == null) {
             bridgeProbe("DPIS_FONT flutter-retry-inner exit: inactive scale")
             return
@@ -185,7 +190,11 @@ object FlutterSettingsFontHookInstaller {
             DpisLog.i("DPIS_FONT Flutter settings install skipped: disabled domain for $packageName")
             return
         }
-        val targetPercent = FontScaleOverride.resolveActiveAppTargetPercent(store, packageName!!)
+        val targetPercent = FontScaleOverride.resolveActiveDomainTargetPercent(
+            store,
+            packageName!!,
+            Registry.ID_FLUTTER_SETTINGS,
+        )
         if (targetPercent == null) {
             DpisLog.i("DPIS_FONT Flutter settings install skipped: inactive target for $packageName")
             return

@@ -7,6 +7,7 @@ import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.diagnostics.DpisLog
 import io.github.kwensiu.dpis.diagnostics.RuntimeEvents
 import io.github.kwensiu.dpis.diagnostics.RuntimeHotPathEvents
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.runtime.ProcessScopedInstallGate
 import io.github.kwensiu.dpis.runtime.hooks.HookBackend
 import io.github.kwensiu.dpis.runtime.hooks.HookBackend.HookBuilder
@@ -564,6 +565,10 @@ object WebViewFontHookInstaller {
         packageName: String,
     ): Int? =
         FontScaleOverride
-            .resolveActiveAppTargetPercent(store, packageName)
+            .resolveActiveDomainTargetPercent(
+                store,
+                packageName,
+                Registry.ID_WEBVIEW_TEXT_ZOOM,
+            )
             ?.coerceIn(MIN_TEXT_ZOOM_PERCENT, MAX_TEXT_ZOOM_PERCENT)
 }

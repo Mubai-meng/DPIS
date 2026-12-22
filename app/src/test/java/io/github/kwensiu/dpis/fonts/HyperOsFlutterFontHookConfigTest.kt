@@ -65,6 +65,77 @@ class HyperOsFlutterFontHookConfigTest {
     }
 
     @Test
+    fun bridgeNativeFontPropertyNamesUseStablePackageHash() {
+        Assert.assertEquals(
+            "debug.dpis.nativefont.0.a55b5fe1",
+            HyperOsFlutterFontBridge.nativeFontPropertyNameForPackage("com.miui.gallery", 0)
+        )
+        Assert.assertEquals(
+            "persist.debug.dpis.nativefont.0.a55b5fe1",
+            HyperOsFlutterFontBridge.persistentNativeFontPropertyNameForPackage(
+                "com.miui.gallery",
+                0,
+            )
+        )
+    }
+
+    @Test
+    fun effectiveHyperOsNativePercentUsesEnabledDomainScale() {
+        val enabled = HookDomainOverride(
+            true,
+            setOf(Registry.ID_HYPEROS_NATIVE_FLUTTER),
+            emptySet(),
+            mapOf(Registry.ID_HYPEROS_NATIVE_FLUTTER to 175),
+        )
+
+        Assert.assertEquals(175, HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(enabled, 200))
+        Assert.assertEquals(
+            200,
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverride.automatic(),
+                200,
+            ),
+        )
+        Assert.assertEquals(
+            200,
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverride(
+                    true,
+                    setOf(Registry.ID_RESOURCES_FONT),
+                    emptySet(),
+                    mapOf(Registry.ID_HYPEROS_NATIVE_FLUTTER to 175),
+                ),
+                200,
+            ),
+        )
+        Assert.assertEquals(
+            200,
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverride(
+                    true,
+                    setOf(Registry.ID_HYPEROS_NATIVE_FLUTTER),
+                    emptySet(),
+                ),
+                200,
+            ),
+        )
+        Assert.assertEquals(
+            200,
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverride(
+                    true,
+                    setOf(Registry.ID_HYPEROS_NATIVE_FLUTTER),
+                    emptySet(),
+                    mapOf(Registry.ID_HYPEROS_NATIVE_FLUTTER to 400),
+                ),
+                200,
+            ),
+        )
+        Assert.assertNull(HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(enabled, null))
+        Assert.assertEquals(0, HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(enabled, 0))
+    }
+
+    @Test
     fun bridgeCompatFontPropertyNameUsesStablePackageHash() {
         Assert.assertEquals(
             "debug.dpis.compatfont.0.a55b5fe1",

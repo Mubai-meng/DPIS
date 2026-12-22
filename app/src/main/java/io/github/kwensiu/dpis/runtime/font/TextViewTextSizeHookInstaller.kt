@@ -27,8 +27,10 @@ internal object TextViewTextSizeHookInstaller {
     fun install(
         xposed: HookBackend,
         textViewClass: Class<*>,
-        factor: Float,
-        targetPercent: Int,
+        spFactor: Float,
+        spTargetPercent: Int,
+        absoluteFactor: Float,
+        absoluteTargetPercent: Int,
         packageName: String?,
         domainPlan: FontDomainPlan?,
         apiCapabilities: HookCapabilities
@@ -47,10 +49,13 @@ internal object TextViewTextSizeHookInstaller {
                     if (true == ForceTextSizeHookRuntime.INTERNAL_UPDATE.get()) {
                         return@Hooker chain.proceed()
                     }
+                    val unit = chain.getArg(0) as Int
+                    val isSpUnit = unit == TypedValue.COMPLEX_UNIT_SP
+                    val factor = if (isSpUnit) spFactor else absoluteFactor
+                    val targetPercent = if (isSpUnit) spTargetPercent else absoluteTargetPercent
                     if (TextSizePolicy.isUnscaledTarget(targetPercent)) {
                         return@Hooker applyUnscaledSpTarget(xposed, packageName, chain, domainPlan, hasUnit = true)
                     }
-                    val unit = chain.getArg(0) as Int
                     val size = chain.getArg(1) as Float
                     if (size <= 0f) {
                         return@Hooker chain.proceed()
@@ -66,9 +71,18 @@ internal object TextViewTextSizeHookInstaller {
                     val originalPx = toPx(
                         unit, size, displayMetrics
                     )
+                    val basePx = if (isSpUnit) {
+                        TextSizePolicy.unscaledSpBasePx(
+                            originalPx,
+                            displayMetrics.density,
+                            displayMetrics.scaledDensity,
+                        )
+                    } else {
+                        originalPx
+                    }
                     if (ForceTextSizeTargets.shouldKeepCurrentTextViewTarget(
                             thisObject,
-                            originalPx,
+                            basePx,
                             factor
                         )
                     ) {
@@ -95,7 +109,7 @@ internal object TextViewTextSizeHookInstaller {
                     }
                     if (ForceTextSizeTargets.isKnownAppliedTextSize(
                             thisObject,
-                            originalPx,
+                            basePx,
                             factor
                         )
                     ) {
@@ -112,7 +126,7 @@ internal object TextViewTextSizeHookInstaller {
                                 ", percent=" +
                                 targetPercent
                         }
-                        ForceTextSizeTargets.markAppliedTargetSize(thisObject, originalPx, factor)
+                        ForceTextSizeTargets.markAppliedTargetSize(thisObject, basePx, factor)
                         return@Hooker result
                     }
                     if (unit == TypedValue.COMPLEX_UNIT_SP
@@ -162,12 +176,12 @@ internal object TextViewTextSizeHookInstaller {
                                 ", percent=" +
                                 targetPercent
                         }
-                        ForceTextSizeTargets.recordTextViewBase(thisObject, originalPx, factor)
+                        ForceTextSizeTargets.recordTextViewBase(thisObject, basePx, factor)
                         return@Hooker result
                     }
-                    val forcedPx = originalPx * factor
+                    val forcedPx = basePx * factor
                     val schedule = MutationScheduler.decide(
-                        originalPx,
+                        basePx,
                         thisObject.textSize,
                         forcedPx,
                         factor,
@@ -231,7 +245,7 @@ internal object TextViewTextSizeHookInstaller {
                         xposed,
                         packageName,
                         thisObject,
-                        originalPx,
+                        basePx,
                         forcedPx,
                         factor,
                         unit,
@@ -286,6 +300,8 @@ internal object TextViewTextSizeHookInstaller {
                     if (ForceTextSizeHookRuntime.isInsideTextViewSetTextSize) {
                         return@Hooker chain.proceed()
                     }
+                    val factor = spFactor
+                    val targetPercent = spTargetPercent
                     if (TextSizePolicy.isUnscaledTarget(targetPercent)) {
                         return@Hooker applyUnscaledSpTarget(xposed, packageName, chain, domainPlan, hasUnit = false)
                     }
@@ -303,9 +319,14 @@ internal object TextViewTextSizeHookInstaller {
                         sizeSp,
                         displayMetrics
                     )
+                    val basePx = TextSizePolicy.unscaledSpBasePx(
+                        originalPx,
+                        displayMetrics.density,
+                        displayMetrics.scaledDensity,
+                    )
                     if (ForceTextSizeTargets.shouldKeepCurrentTextViewTarget(
                             thisObject,
-                            originalPx,
+                            basePx,
                             factor
                         )
                     ) {
@@ -332,7 +353,7 @@ internal object TextViewTextSizeHookInstaller {
                     }
                     if (ForceTextSizeTargets.isKnownAppliedTextSize(
                             thisObject,
-                            originalPx,
+                            basePx,
                             factor
                         )
                     ) {
@@ -349,7 +370,7 @@ internal object TextViewTextSizeHookInstaller {
                                 ", percent=" +
                                 targetPercent
                         }
-                        ForceTextSizeTargets.markAppliedTargetSize(thisObject, originalPx, factor)
+                        ForceTextSizeTargets.markAppliedTargetSize(thisObject, basePx, factor)
                         return@Hooker result
                     }
                     if (ForceTextSizeHookRuntime.isSpAlreadyCoveredByScaledDensity(
@@ -395,12 +416,12 @@ internal object TextViewTextSizeHookInstaller {
                                 ", percent=" +
                                 targetPercent
                         }
-                        ForceTextSizeTargets.recordTextViewBase(thisObject, originalPx, factor)
+                        ForceTextSizeTargets.recordTextViewBase(thisObject, basePx, factor)
                         return@Hooker result
                     }
-                    val forcedPx = originalPx * factor
+                    val forcedPx = basePx * factor
                     val schedule = MutationScheduler.decide(
-                        originalPx,
+                        basePx,
                         thisObject.textSize,
                         forcedPx,
                         factor,
@@ -459,7 +480,7 @@ internal object TextViewTextSizeHookInstaller {
                         xposed,
                         packageName,
                         thisObject,
-                        originalPx,
+                        basePx,
                         forcedPx,
                         factor,
                         TypedValue.COMPLEX_UNIT_SP,

@@ -2,8 +2,10 @@ package io.github.kwensiu.dpis.runtime.font
 
 import io.github.kwensiu.dpis.config.PerAppDisplayConfig
 import io.github.kwensiu.dpis.diagnostics.DpisLog
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.fonts.runtime.FontApplyMode
 import io.github.kwensiu.dpis.fonts.runtime.PropertyKeys
+import io.github.kwensiu.dpis.hooks.HookDomainOverride
 
 object HyperOsFlutterFontBridge {
     @JvmStatic
@@ -29,6 +31,33 @@ object HyperOsFlutterFontBridge {
     @JvmStatic
     fun persistentForcePropertyNameForPackage(packageName: String, userId: Int): String =
         PropertyKeys.name(packageName, userId, "forcefont", true)
+
+    /** Effective HyperOS native Flutter percent; a positive value overrides forcefont natively. */
+    @JvmStatic
+    fun nativeFontPropertyNameForPackage(packageName: String, userId: Int): String =
+        PropertyKeys.name(packageName, userId, "nativefont")
+
+    @JvmStatic
+    fun persistentNativeFontPropertyNameForPackage(packageName: String, userId: Int): String =
+        PropertyKeys.name(packageName, userId, "nativefont", true)
+
+    @JvmStatic
+    fun effectiveHyperOsNativePercent(
+        hookDomainOverride: HookDomainOverride?,
+        basePercent: Int?,
+    ): Int? {
+        if (basePercent == null || basePercent <= 0) return basePercent
+        if (hookDomainOverride == null || !hookDomainOverride.customPathEnabled) return basePercent
+        if (!hookDomainOverride.enabledKnownDomains.contains(Registry.ID_HYPEROS_NATIVE_FLUTTER)) {
+            return basePercent
+        }
+        val percent = hookDomainOverride.domainScalePercents[Registry.ID_HYPEROS_NATIVE_FLUTTER]
+        return if (percent != null && Registry.isDomainScalePercentValid(percent)) {
+            percent
+        } else {
+            basePercent
+        }
+    }
 
     @JvmStatic
     fun persistentCompatFontPropertyNameForPackage(packageName: String, userId: Int): String =
@@ -115,9 +144,13 @@ object HyperOsFlutterFontBridge {
 
     @JvmStatic
     fun publishTarget(packageName: String?, config: PerAppDisplayConfig?, userId: Int) {
+        val effectivePercent = effectiveHyperOsNativePercent(
+            config?.hookDomainOverride,
+            config?.targetFontScalePercent,
+        )
         if (packageName.isNullOrEmpty() || config == null ||
             !config.hyperOsFlutterFontHookEnabled ||
-            config.targetFontScalePercent == null || config.targetFontScalePercent <= 0
+            effectivePercent == null || effectivePercent <= 0
         ) {
             if (shouldClearOnPublishTargetSkip(packageName, config)) clearTarget(
                 packageName,
@@ -127,21 +160,25 @@ object HyperOsFlutterFontBridge {
         }
         setSystemProperty(
             propertyNameForPackage(packageName, userId),
-            config.targetFontScalePercent.toString()
+            effectivePercent.toString()
         )
     }
 
     @JvmStatic
     fun publishRustProxyTarget(packageName: String?, config: PerAppDisplayConfig?, userId: Int) {
+        val effectivePercent = effectiveHyperOsNativePercent(
+            config?.hookDomainOverride,
+            config?.targetFontScalePercent,
+        )
         if (packageName.isNullOrEmpty() || config == null ||
-            config.targetFontScalePercent == null || config.targetFontScalePercent <= 0
+            effectivePercent == null || effectivePercent <= 0
         ) {
             clearTarget(packageName, userId)
             return
         }
         setSystemProperty(
             propertyNameForPackage(packageName, userId),
-            config.targetFontScalePercent.toString()
+            effectivePercent.toString()
         )
     }
 
@@ -184,6 +221,8 @@ object HyperOsFlutterFontBridge {
         typefacePropertyNameForPackage(packageName, userId), "0",
         persistentTypefacePropertyNameForPackage(packageName, userId), "0",
         rustBinaryPropertyNameForPackage(packageName, userId), "0",
+        nativeFontPropertyNameForPackage(packageName, userId), "0",
+        persistentNativeFontPropertyNameForPackage(packageName, userId), "0",
     )
 
     private fun shouldClearOnPublishTargetSkip(

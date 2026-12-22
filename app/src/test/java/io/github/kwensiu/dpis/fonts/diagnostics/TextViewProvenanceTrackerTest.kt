@@ -90,6 +90,38 @@ class TextViewProvenanceTrackerTest {
     }
 
     @Test
+    fun strongerProvenanceWithoutFactorMatchStillBlocksCurrentPxFallback() {
+        val textView = Any()
+        TextViewProvenanceTracker.recordApplied(
+            textView,
+            18f,
+            36f,
+            2.0f,
+            TextViewProvenanceTracker.Source.TEXTVIEW_SP_REWRITE,
+            TextViewProvenanceTracker.UnitKind.SP,
+        )
+
+        assertFalse(TextViewProvenanceTracker.hasStrongerProvenanceForCurrentPxFallback(textView, 1.5f))
+        assertTrue(TextViewProvenanceTracker.hasStrongerProvenance(textView))
+    }
+
+    @Test
+    fun currentPxFallbackIsNotStrongerProvenance() {
+        val textView = Any()
+        TextViewProvenanceTracker.recordApplied(
+            textView,
+            20f,
+            30f,
+            1.5f,
+            TextViewProvenanceTracker.Source.TEXTVIEW_CURRENT_PX_FALLBACK,
+            TextViewProvenanceTracker.UnitKind.UNKNOWN,
+        )
+
+        assertFalse(TextViewProvenanceTracker.hasStrongerProvenance(textView))
+        assertFalse(TextViewProvenanceTracker.hasStrongerProvenance(null))
+    }
+
+    @Test
     fun nullAndInvalidInputsAreIgnored() {
         TextViewProvenanceTracker.recordResourcesHandled(null, 36f, 2.0f)
         TextViewProvenanceTracker.recordApplied(

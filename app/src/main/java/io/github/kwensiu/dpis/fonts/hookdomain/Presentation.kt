@@ -31,7 +31,11 @@ class Presentation private constructor(
     fun normalizedRawOrNull(): String? = if (displaysAsAutomatic()) {
         null
     } else {
-        HookDomainOverrideStore.formatCsv(domainOverride.enabledKnownDomains, domainOverride.unknownDomains)
+        HookDomainOverrideStore.formatCsv(
+            domainOverride.enabledKnownDomains,
+            domainOverride.unknownDomains,
+            domainOverride.domainScalePercents,
+        )
     }
 
     fun buttonText(context: Context): String = if (displaysAsAutomatic()) {

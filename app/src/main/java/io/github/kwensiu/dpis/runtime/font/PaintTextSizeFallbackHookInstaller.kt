@@ -22,4 +22,14 @@ object PaintTextSizeFallbackHookInstaller {
             it > 0 && store.isTargetDpisEnabled(packageName)
         }
     }
+
+    internal fun resolveFieldRewriteDomainTargetPercent(
+        store: DpisConfigStore?,
+        packageName: String,
+        domainId: String,
+    ): Int? {
+        val basePercent = resolveFieldRewriteTargetPercent(store, packageName) ?: return null
+        return FontScaleOverride.resolveDomainScalePercent(store, packageName, domainId)
+            ?: basePercent
+    }
 }

@@ -20,6 +20,9 @@ object Registry {
     const val GROUP_WEB = "web"
     const val GROUP_CROSS_RUNTIME = "cross_runtime"
 
+    const val MIN_DOMAIN_SCALE_PERCENT = 50
+    const val MAX_DOMAIN_SCALE_PERCENT = 300
+
     private const val NOT_CUSTOMIZABLE = -1
 
     private val domainSpecs = listOf(
@@ -37,6 +40,10 @@ object Registry {
 
     @JvmStatic fun knownDomainIds(): Set<String> = domainSpecs.mapTo(linkedSetOf()) { it.id }
     @JvmStatic fun isKnown(domainId: String?): Boolean = specFor(domainId) != null
+
+    @JvmStatic
+    fun isDomainScalePercentValid(percent: Int?): Boolean =
+        percent != null && percent in MIN_DOMAIN_SCALE_PERCENT..MAX_DOMAIN_SCALE_PERCENT
 
     @JvmStatic fun orderedKnownSubset(domains: Set<String>?): Set<String> =
         domainSpecs.filter { domains?.contains(it.id) == true }.mapTo(linkedSetOf()) { it.id }

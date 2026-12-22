@@ -5,12 +5,14 @@ import io.github.kwensiu.dpis.runtime.installation.ViewportInstallIntent
 import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.config.ModulePackagePlan
 import io.github.kwensiu.dpis.diagnostics.DpisLog
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.fonts.library.store.LibraryStore
 import io.github.kwensiu.dpis.hooks.HookExecutionPlan
 import io.github.kwensiu.dpis.hooks.HookExecutionPlanner
 import io.github.kwensiu.dpis.hooks.HookRuntimePolicy
 import io.github.kwensiu.dpis.hooks.ProcessRuntimeSnapshotRegistry
 import io.github.kwensiu.dpis.hooks.DebugFontOverride
+import io.github.kwensiu.dpis.runtime.font.FontScaleOverride
 import io.github.kwensiu.dpis.runtime.font.HyperOsFlutterFontHookInstaller
 import io.github.kwensiu.dpis.runtime.font.TypefaceOverrideHookInstaller
 import io.github.kwensiu.dpis.runtime.hooks.HookBackend
@@ -54,10 +56,19 @@ object AppProcessHookInstaller {
         val runtimePolicy = requireNotNull(policy)
         val confirmedSystemViewportOwnership =
             hasConfirmedSystemViewportOwnership(packageName, store, policy, plan)
+        val resourcesFontPercent = if (packagePlan.fontScaleActive && store != null && packageName != null) {
+            FontScaleOverride.resolveActiveDomainTargetPercent(
+                store,
+                packageName,
+                Registry.ID_RESOURCES_FONT,
+            ) ?: packagePlan.targetFontScalePercent
+        } else {
+            packagePlan.targetFontScalePercent
+        }
         val runtimeSnapshot = ProcessRuntimeSnapshotRegistry.install(
             packageName,
             packagePlan.targetViewportSpec,
-            packagePlan.targetFontScalePercent,
+            resourcesFontPercent,
             plan,
             confirmedSystemViewportOwnership,
         )

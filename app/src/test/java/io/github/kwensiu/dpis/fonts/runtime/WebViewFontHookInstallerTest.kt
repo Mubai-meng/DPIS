@@ -76,6 +76,29 @@ class WebViewFontHookInstallerTest {
     }
 
     @Test
+    fun perDomainTextZoomOverridesGlobalFontScale() {
+        val withDomain = storeWithZoom(150).apply {
+            setPackageFontHookDomainsRaw(PACKAGE, "webview_text_zoom=200,resources_font=150")
+        }
+        assertEquals(200, WebViewFontHookInstaller.resolveTargetTextZoom(withDomain, PACKAGE))
+
+        val invalidDomain = storeWithZoom(150).apply {
+            setPackageFontHookDomainsRaw(PACKAGE, "webview_text_zoom=500")
+        }
+        assertEquals(150, WebViewFontHookInstaller.resolveTargetTextZoom(invalidDomain, PACKAGE))
+
+        val disabledDomain = storeWithZoom(150).apply {
+            setPackageFontHookDomainsRaw(PACKAGE, "resources_font=150")
+        }
+        assertEquals(150, WebViewFontHookInstaller.resolveTargetTextZoom(disabledDomain, PACKAGE))
+
+        val offMode = storeWithZoom(150, FontApplyMode.OFF).apply {
+            setPackageFontHookDomainsRaw(PACKAGE, "webview_text_zoom=200")
+        }
+        assertNull(WebViewFontHookInstaller.resolveTargetTextZoom(offMode, PACKAGE))
+    }
+
+    @Test
     fun cachedSettingsRetainTheTargetAcrossRepeatedSetterWrites() {
         val registry = AndroidWebSettingsSetterHookRegistry()
         val backend = FakeHookBackend()

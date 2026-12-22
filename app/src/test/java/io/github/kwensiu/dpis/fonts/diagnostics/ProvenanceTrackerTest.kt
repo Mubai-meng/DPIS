@@ -184,6 +184,22 @@ class ProvenanceTrackerTest {
     }
 
     @Test
+    fun resolveKeepsSizeAppliedAtAnotherFactorInsteadOfCompounding() {
+        val paint = Any()
+        ProvenanceTracker.recordApplied(paint, 36f, 2.0f)
+
+        val repeatedApplied = ProvenanceTracker.resolve(paint, 36f, 36f, 1.5f)
+        val repeatedAlreadyApplied = repeatedApplied.alreadyApplied
+        val repeatedTargetPx = repeatedApplied.targetPx
+        val baseResubmitted = ProvenanceTracker.resolve(paint, 36f, 18f, 1.5f)
+
+        assertTrue(repeatedAlreadyApplied)
+        assertEquals(36f, repeatedTargetPx, 0.0001f)
+        assertFalse(baseResubmitted.alreadyApplied)
+        assertEquals(27f, baseResubmitted.targetPx, 0.0001f)
+    }
+
+    @Test
     fun resolveLeavesAnUnknownPaintUntouchedWhenTheFactorIsInactive() {
         val paint = Any()
 

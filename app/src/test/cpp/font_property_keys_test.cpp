@@ -34,6 +34,19 @@ int main() {
     const auto empty = [](const char *) { return std::string(); };
     assert(dpis::select_font_config(package, 0, true, reader, env, cmdline).value == "200");
     assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).value == "0");
+    values[dpis::font_property_name("nativefont", package, 999)] = "175";
+    assert(dpis::read_font_property("nativefont", package, 999, reader) == "175");
+    assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).value == "175");
+    assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).source.find("nativefont") !=
+           std::string::npos);
+    values[dpis::font_property_name("nativefont", package, 999)] = "0";
+    assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).value == "0");
+    values[dpis::font_property_name("nativefont", package, 999)] = "invalid";
+    assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).value == "0");
+    values.erase(dpis::font_property_name("nativefont", package, 999));
+    values[dpis::font_property_name("nativefont", package, 999, true)] = "185";
+    assert(dpis::read_font_property("nativefont", package, 999, reader) == "185");
+    assert(dpis::select_font_config(package, 999, true, reader, env, cmdline).value == "185");
     assert(dpis::select_font_config(package, 10, true, reader, env, cmdline).value.empty());
     assert(dpis::select_font_config(package, 10, false, reader, env, cmdline).value == "90");
     assert(dpis::select_font_config(package, 10, false, reader, empty, cmdline).value == "80");

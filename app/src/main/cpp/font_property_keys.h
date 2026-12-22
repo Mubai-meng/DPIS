@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace dpis {
@@ -42,6 +43,11 @@ namespace dpis {
                                        PropertyReader property_reader,
                                        EnvironmentReader environment_reader,
                                        CommandLineReader command_line_reader) {
+        // A positive per-domain native Flutter scale overrides the app-wide forcefont value.
+        auto native_config = read_font_property("nativefont", package_name, user_id, property_reader);
+        if (!native_config.empty() && std::atoi(native_config.c_str()) > 0) {
+            return {font_property_name("nativefont", package_name, user_id), native_config};
+        }
         FontConfigValue config = {
                 font_property_name("forcefont", package_name, user_id),
                 read_font_property("forcefont", package_name, user_id, property_reader),

@@ -6,6 +6,7 @@ import java.util.WeakHashMap
 
 object ProvenanceTracker {
     private const val MAX_SLOTS = 4
+    private const val FACTOR_MATCH_TOLERANCE = 0.001f
     private val entries = Collections.synchronizedMap(WeakHashMap<Any, Entry>())
 
     /**
@@ -54,11 +55,16 @@ object ProvenanceTracker {
         val entry = found ?: getOrCreateEntry(paint)
         synchronized(entry) {
             entry.invalidateIfDrifted(currentPx)
-            out.alreadyApplied = entry.isKnownAppliedLocked(incomingPx, factor)
+            val knownApplied = entry.isKnownAppliedLocked(incomingPx, factor)
+            // A value produced by a stronger domain with another per-domain scale must be
+            // kept as-is; rescaling it would compound two different domain factors.
+            val appliedAtOtherFactor = !knownApplied &&
+                entry.isAppliedAtOtherFactorLocked(incomingPx, factor)
+            out.alreadyApplied = knownApplied || appliedAtOtherFactor
             // resolveScaled() never touched the entry for a non-positive or
             // inactive-factor input, so keep that guard to avoid rebasing the
             // base size on a 0f write.
-            if (scalable) {
+            if (scalable && !out.alreadyApplied) {
                 out.targetPx = entry.resolveScaledLocked(incomingPx, factor)
             }
         }
@@ -155,6 +161,20 @@ object ProvenanceTracker {
                 px,
                 basePxBySlot[slot] * factor
             )
+
+        internal fun isAppliedAtOtherFactorLocked(px: Float, factor: Float): Boolean {
+            repeat(MAX_SLOTS) { slot ->
+                val applied = lastAppliedPxBySlot[slot]
+                val appliedFactor = factorAtApplyBySlot[slot]
+                if (applied != null && applied > 0f && appliedFactor != null &&
+                    kotlin.math.abs(appliedFactor - factor) > FACTOR_MATCH_TOLERANCE &&
+                    FieldRewriteMath.approximatelyEqual(px, applied)
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
 
         internal fun isKnownAppliedLocked(px: Float, factor: Float): Boolean {
             repeat(MAX_SLOTS) { slot ->

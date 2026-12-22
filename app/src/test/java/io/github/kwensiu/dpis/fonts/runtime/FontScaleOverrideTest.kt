@@ -3,9 +3,11 @@ package io.github.kwensiu.dpis.fonts.runtime
 import android.util.TypedValue
 import io.github.kwensiu.dpis.FakePrefs
 import io.github.kwensiu.dpis.config.DpisConfigStore
+import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import org.junit.Assert.assertEquals
 import io.github.kwensiu.dpis.runtime.font.FontScaleOverride
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,6 +63,121 @@ class FontScaleOverrideTest {
 
         assertEquals(1.0f, result.effective, 0.0001f)
         assertFalse(result.changed)
+    }
+
+    @Test
+    fun resolveDomainScalePercentRequiresEnabledCustomDomainAndValidValue() {
+        val pkg = "com.max.xiaoheihe"
+        val store = DpisConfigStore(FakePrefs()).apply {
+            setPackageFontHookDomainsRaw(
+                pkg,
+                "resources_font=150,webview_text_zoom=200,textview_sp_rewrite=400",
+            )
+        }
+
+        assertEquals(
+            150,
+            FontScaleOverride.resolveDomainScalePercent(store, pkg, Registry.ID_RESOURCES_FONT),
+        )
+        assertEquals(
+            200,
+            FontScaleOverride.resolveDomainScalePercent(store, pkg, Registry.ID_WEBVIEW_TEXT_ZOOM),
+        )
+        assertNull(
+            FontScaleOverride.resolveDomainScalePercent(
+                store,
+                pkg,
+                Registry.ID_TEXTVIEW_SP_REWRITE,
+            ),
+        )
+        assertNull(
+            FontScaleOverride.resolveDomainScalePercent(
+                store,
+                pkg,
+                Registry.ID_PAINT_TEXT_SIZE_FALLBACK,
+            ),
+        )
+        assertNull(
+            FontScaleOverride.resolveDomainScalePercent(
+                store,
+                "com.example.other",
+                Registry.ID_RESOURCES_FONT,
+            ),
+        )
+        assertNull(FontScaleOverride.resolveDomainScalePercent(null, pkg, Registry.ID_RESOURCES_FONT))
+    }
+
+    @Test
+    fun resolveUsesResourcesFontDomainScaleInsteadOfGlobal() {
+        val pkg = "com.max.xiaoheihe"
+        val store = DpisConfigStore(FakePrefs()).apply {
+            setSystemServerHooksEnabled(true)
+            setTargetFontScalePercent(pkg, 130)
+            setTargetFontApplyMode(pkg, FontApplyMode.FIELD_REWRITE)
+            setPackageFontHookDomainsRaw(pkg, "resources_font=150,webview_text_zoom=200")
+        }
+
+        val result = FontScaleOverride.resolve(store, pkg, 1.0f)
+
+        assertEquals(150, result.targetPercent)
+        assertEquals(1.5f, result.effective, 0.0001f)
+        assertTrue(result.changed)
+    }
+
+    @Test
+    fun resolveActiveDomainTargetPercentFollowsGlobalActivationAndDomainOverride() {
+        val pkg = "com.max.xiaoheihe"
+        val store = DpisConfigStore(FakePrefs()).apply {
+            setSystemServerHooksEnabled(true)
+            setTargetFontScalePercent(pkg, 130)
+            setTargetFontApplyMode(pkg, FontApplyMode.FIELD_REWRITE)
+            setPackageFontHookDomainsRaw(pkg, "webview_text_zoom=200")
+        }
+
+        assertEquals(
+            130,
+            FontScaleOverride.resolveActiveDomainTargetPercent(
+                store,
+                pkg,
+                Registry.ID_RESOURCES_FONT,
+            ),
+        )
+        assertEquals(
+            200,
+            FontScaleOverride.resolveActiveDomainTargetPercent(
+                store,
+                pkg,
+                Registry.ID_WEBVIEW_TEXT_ZOOM,
+            ),
+        )
+        assertEquals(1.3f, FontScaleOverride.targetFactorForResources(store, pkg), 0.0001f)
+
+        val offPrefs = FakePrefs()
+        offPrefs.edit()
+            .putInt("font.$pkg.scale_percent", 130)
+            .putString("package_config.$pkg.font.mode", FontApplyMode.OFF)
+            .putString("font.$pkg.hook_domains", "webview_text_zoom=200")
+            .commit()
+        val offStore = DpisConfigStore(offPrefs)
+
+        assertNull(
+            FontScaleOverride.resolveActiveDomainTargetPercent(
+                offStore,
+                pkg,
+                Registry.ID_WEBVIEW_TEXT_ZOOM,
+            ),
+        )
+        assertEquals(0f, FontScaleOverride.targetFactorForResources(offStore, pkg), 0.0001f)
+
+        store.clearTargetFontScalePercent(pkg)
+        assertNull(
+            FontScaleOverride.resolveActiveDomainTargetPercent(
+                store,
+                pkg,
+                Registry.ID_WEBVIEW_TEXT_ZOOM,
+            ),
+        )
+        assertEquals(0f, FontScaleOverride.targetFactorForResources(store, pkg), 0.0001f)
     }
 
     @Test

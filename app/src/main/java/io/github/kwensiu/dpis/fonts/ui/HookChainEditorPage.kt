@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -55,6 +56,7 @@ import io.github.kwensiu.dpis.fonts.hookdomain.Registry
 import io.github.kwensiu.dpis.hooks.HookDomainOverrideStore
 import io.github.kwensiu.dpis.ui.ConfigEditorDestination
 import io.github.kwensiu.dpis.ui.design.LocalSemanticColors
+import io.github.kwensiu.dpis.ui.design.rememberClickAction
 import io.github.kwensiu.dpis.ui.design.rememberClickValueAction
 import io.github.kwensiu.dpis.ui.editor.EditorSheetChildPageHeader
 import io.github.kwensiu.dpis.ui.editor.FeedbackOutlinedButton
@@ -86,6 +88,15 @@ internal fun HookChainEditorPage(
     var selectedDomains by remember(rawDomains, fontDomainsResetRequested, automaticDomains) {
         mutableStateOf(
             (if (usesAutomaticDomains) automaticDomains else override.enabledKnownDomains).toSet()
+        )
+    }
+    var selectedScales by remember(rawDomains, fontDomainsResetRequested, automaticDomains) {
+        mutableStateOf<Map<String, Int>>(
+            if (usesAutomaticDomains) {
+                emptyMap()
+            } else {
+                override.domainScalePercents.toMap()
+            }
         )
     }
     var selectedApplyMode by remember(viewportApplyMode) {
@@ -123,10 +134,12 @@ internal fun HookChainEditorPage(
             }
     }
 
-    fun commitDomains(next: Set<String>) {
-        selectedDomains = next
+    fun applySelection(nextDomains: Set<String>, nextScales: Map<String, Int>) {
+        val normalizedScales = nextScales.filterKeys { nextDomains.contains(it) }
+        selectedDomains = nextDomains
+        selectedScales = normalizedScales
         val raw = HookDomainOverrideStore.rawValueForSelection(
-            next, automaticDomains, unknownDomains
+            nextDomains, automaticDomains, unknownDomains, normalizedScales
         )
         onHookChainChanged(
             raw ?: "",
@@ -187,10 +200,13 @@ internal fun HookChainEditorPage(
             if (page == fontPage) {
                 FontDomainsPage(
                     selectedDomains = selectedDomains,
+                    domainScalePercents = selectedScales,
                     automaticDomains = automaticDomains,
                     unknownDomains = unknownDomains,
                     editable = fontDomainsEditable,
-                    onSelectedDomainsChanged = ::commitDomains,
+                    onSelectionChanged = { domains, scales ->
+                        applySelection(domains, scales)
+                    },
                     contentPadding = fontPagePadding
                 )
             } else {
@@ -199,7 +215,7 @@ internal fun HookChainEditorPage(
                     onModeSelected = { mode ->
                         selectedApplyMode = mode
                         val raw = HookDomainOverrideStore.rawValueForSelection(
-                            selectedDomains, automaticDomains, unknownDomains
+                            selectedDomains, automaticDomains, unknownDomains, selectedScales
                         )
                         onHookChainChanged(
                             raw ?: "",
@@ -316,13 +332,15 @@ private fun ViewportApplyModePage(
 @Composable
 private fun FontDomainsPage(
     selectedDomains: Set<String>,
+    domainScalePercents: Map<String, Int>,
     automaticDomains: Set<String>,
     unknownDomains: Set<String>,
     editable: Boolean,
-    onSelectedDomainsChanged: (Set<String>) -> Unit,
+    onSelectionChanged: (Set<String>, Map<String, Int>) -> Unit,
     contentPadding: PaddingValues
 ) {
     val knownIds = Registry.orderedCustomizableDisplayIdsList()
+    var editingDomainId by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding
@@ -366,10 +384,18 @@ private fun FontDomainsPage(
                             enabled = editable,
                             index = index,
                             total = groupIds.size,
+                            scalePercent = domainScalePercents[domainId],
+                            showScaleControl = true,
+                            onEditScale = { editingDomainId = domainId },
                             onCheckedChange = { checked ->
                                 val next = selectedDomains.toMutableSet()
                                 if (checked) next.add(domainId) else next.remove(domainId)
-                                onSelectedDomainsChanged(next)
+                                val nextScales = if (checked) {
+                                    domainScalePercents
+                                } else {
+                                    domainScalePercents.filterKeys { it != domainId }
+                                }
+                                onSelectionChanged(next, nextScales)
                             }
                         )
                     }
@@ -394,13 +420,15 @@ private fun FontDomainsPage(
                     enabled = false,
                     index = 0,
                     total = 1,
+                    scalePercent = null,
+                    showScaleControl = false,
                     onCheckedChange = {}
                 )
             }
         }
         item {
             FeedbackOutlinedButton(
-                onClick = { onSelectedDomainsChanged(automaticDomains) },
+                onClick = { onSelectionChanged(automaticDomains, emptyMap()) },
                 enabled = editable,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -409,6 +437,24 @@ private fun FontDomainsPage(
                 Text(stringResource(R.string.dialog_font_hook_domains_restore_button))
             }
         }
+    }
+    val editingDomain = editingDomainId
+    if (editingDomain != null) {
+        HookDomainScaleDialog(
+            domainTitle = stringResource(Registry.titleResFor(editingDomain)),
+            initialPercent = domainScalePercents[editingDomain],
+            onDismiss = { editingDomainId = null },
+            onSubmit = { percent ->
+                editingDomainId = null
+                val nextScales = LinkedHashMap(domainScalePercents)
+                if (percent == null) {
+                    nextScales.remove(editingDomain)
+                } else {
+                    nextScales[editingDomain] = percent
+                }
+                onSelectionChanged(selectedDomains, nextScales)
+            },
+        )
     }
 }
 
@@ -420,6 +466,9 @@ private fun HookDomainOptionRow(
     enabled: Boolean,
     index: Int,
     total: Int,
+    scalePercent: Int?,
+    showScaleControl: Boolean,
+    onEditScale: (() -> Unit)? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val updateChecked = rememberClickValueAction(onCheckedChange)
@@ -449,24 +498,33 @@ private fun HookDomainOptionRow(
         verticalAlignment = Alignment.CenterVertically,
         content = { Text(title) },
         supportingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HookChainPageTokens.StatusDotGap)
-            ) {
-                hookDomainStatusColor(domainId)?.let { statusColor ->
-                    Box(
-                        modifier = Modifier
-                            .size(HookChainPageTokens.StatusDotSize)
-                            .clip(CircleShape)
-                            .background(statusColor)
+            Column(verticalArrangement = Arrangement.spacedBy(HookChainPageTokens.ScaleChipTopGap)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HookChainPageTokens.StatusDotGap)
+                ) {
+                    hookDomainStatusColor(domainId)?.let { statusColor ->
+                        Box(
+                            modifier = Modifier
+                                .size(HookChainPageTokens.StatusDotSize)
+                                .clip(CircleShape)
+                                .background(statusColor)
+                        )
+                    }
+                    Text(
+                        text = domainId,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text(
-                    text = domainId,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (showScaleControl && checked) {
+                    DomainScaleChip(
+                        percent = scalePercent,
+                        enabled = enabled,
+                        onClick = onEditScale ?: {}
+                    )
+                }
             }
         },
         trailingContent = {
@@ -477,6 +535,35 @@ private fun HookDomainOptionRow(
             )
         }
     )
+}
+
+@Composable
+private fun DomainScaleChip(
+    percent: Int?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val open = rememberClickAction(onClick)
+    Surface(
+        onClick = open,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = if (percent != null) {
+                stringResource(R.string.dialog_font_hook_domain_scale_value, percent)
+            } else {
+                stringResource(R.string.dialog_font_hook_domain_scale_inherited)
+            },
+            modifier = Modifier.padding(
+                horizontal = HookChainPageTokens.ScaleChipHorizontalPadding,
+                vertical = HookChainPageTokens.ScaleChipVerticalPadding,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
 }
 
 private object HookChainPageTokens {
@@ -494,6 +581,9 @@ private object HookChainPageTokens {
     val SubtitleTopGap = 2.dp
     val StatusDotSize = 6.dp
     val StatusDotGap = 6.dp
+    val ScaleChipTopGap = 4.dp
+    val ScaleChipHorizontalPadding = 8.dp
+    val ScaleChipVerticalPadding = 2.dp
     val NoticePadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     val NoticeShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
     val RowContentGap = 12.dp

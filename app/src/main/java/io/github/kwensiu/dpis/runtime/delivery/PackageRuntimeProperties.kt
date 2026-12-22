@@ -9,6 +9,7 @@ import io.github.kwensiu.dpis.hooks.HookDomainOverrideStore
 import io.github.kwensiu.dpis.quirks.WechatDpiPropertySyncer
 import io.github.kwensiu.dpis.runtime.delivery.PendingRuntimePropertyClears.Scope
 import io.github.kwensiu.dpis.runtime.font.FontRuntimePropertySyncer
+import io.github.kwensiu.dpis.runtime.font.HyperOsFlutterFontBridge
 import io.github.kwensiu.dpis.runtime.transport.RootCommandRunner
 import io.github.kwensiu.dpis.viewport.ViewportPropertySyncer
 import java.util.concurrent.ConcurrentHashMap
@@ -282,7 +283,12 @@ internal class PackageRuntimeProperties(
         val override = if (enabled) HookDomainOverrideStore(store).read(packageName) else null
         append(
             if (override?.customPathEnabled == true) {
-                PropertyCommands.buildPublish(packageName, override.enabledKnownDomains, owner)
+                PropertyCommands.buildPublish(
+                    packageName,
+                    override.enabledKnownDomains,
+                    owner,
+                    override.domainScalePercents,
+                )
             } else {
                 PropertyCommands.buildClear(packageName, owner)
             },
@@ -317,12 +323,23 @@ internal class PackageRuntimeProperties(
             return FontRuntimePropertySyncer.buildClearFontScaleCommand(packageName, owner)
         }
         val mode = if (percent != null) store.getTargetFontApplyMode(packageName) else FontApplyMode.OFF
+        val hyperOsNativeEnabled =
+            percent != null && Decision.isHyperOsNativeFlutterEnabled(store, packageName)
+        val hyperOsNativePercent = if (hyperOsNativeEnabled) {
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverrideStore(store).read(packageName),
+                percent,
+            )
+        } else {
+            null
+        }
         return FontRuntimePropertySyncer.buildTargetCommand(
             packageName,
             percent ?: 0,
             mode,
-            percent != null && Decision.isHyperOsNativeFlutterEnabled(store, packageName),
+            hyperOsNativeEnabled,
             owner,
+            hyperOsNativePercent,
         )
     }
 

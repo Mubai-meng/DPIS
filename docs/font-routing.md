@@ -37,6 +37,14 @@ alone. Multiplication-only routes still treat a factor of `1.0` as a no-op.
   `off`.
 - The custom font hook-chain dialog configures only compat / field-rewrite
   routes.
+- Each customizable hook domain can carry its own optional scale percentage
+  (`50..300`). A missing value follows the app-wide target font scale. The
+  custom override persists these values as `domainId=percent` CSV tokens beside
+  the enabled domain list; disabled domains, malformed tokens, and out-of-range
+  percentages are ignored, and unknown tokens are preserved. Restoring the
+  recommended hook-chain defaults clears both the domain selection and its
+  per-domain scales. System font mode ignores custom hook-chain state, including
+  per-domain scales.
 - Source ownership mirrors that semantic split: hook-domain planning and font
   settings/library UI live under `fonts`; font property delivery and font hook
   installers live under `runtime.font`. `runtime.resources` owns resource hooks
@@ -207,6 +215,37 @@ Rust environment/cmdline values remain usable without inventing a shared
 property owner. Scoped forcefont, including zero, has priority over a JNI target;
 absence does not replace JNI state. Previously deployed proxy copies need to
 be refreshed from the upgraded module before testing native effectiveness.
+
+### Per-domain scale transport
+
+- The hook-domain property keeps its existing `v2:<packageCheck>:<mask+1>`
+  encoding when no enabled domain carries a valid scale. When at least one
+  enabled domain has a per-domain scale, it uses
+  `v3:<packageCheck>:<mask+1>:<index=percent,...>`, where `index` is the
+  domain's position in the ordered customizable domain list. Readers reject a
+  mismatched package check and drop out-of-range values, out-of-order or
+  invalid indexes, and percentages for domains not present in the mask.
+- The app-process snapshot exposes the resources route with the
+  `resources_font` domain scale and falls back to the app-wide target when the
+  domain is absent. TextView SP, absolute, current-px fallback, and Paint
+  fallback routes resolve their own domain percentage independently; WebView
+  text zoom and Flutter settings resolve their domain percentage against the
+  active app target.
+- An SP `setTextSize` conversion divides out the current
+  `scaledDensity / density` ratio before applying the SP domain factor, so a
+  `resources_font` scale cannot compound with the SP domain scale. SP rewriting
+  still stops when the view's metrics already match the SP domain factor.
+- Paint/current-px provenance treats a size already applied at another factor
+  as already handled rather than rescaling it. A value already produced by a
+  stronger TextView domain also blocks the current-px fallback even when the
+  two domains carry different percentages; resubmitting the base size under a
+  new factor still scales to the new target.
+- HyperOS native Flutter publishes its domain percentage through
+  `debug.dpis.nativefont.<userId>.<packageHash>` (and the persistent mirror).
+  A positive nativefont value takes precedence over scoped forcefont in the
+  native property reader; zero, absent, or non-positive values fall back to
+  forcefont. Clearing a font target writes nativefont zero alongside the other
+  font mirrors, and first-install cleanup resets existing nativefont mirrors.
 
 Native policy regression test: compile
 `app/src/test/cpp/font_property_keys_test.cpp` with C++17 and

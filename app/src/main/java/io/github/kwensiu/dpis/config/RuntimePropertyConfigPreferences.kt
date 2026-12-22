@@ -4,7 +4,7 @@ import android.content.SharedPreferences
 import android.os.Process
 import io.github.kwensiu.dpis.fonts.runtime.FontApplyMode
 import io.github.kwensiu.dpis.fonts.hookdomain.PropertyBridge
-import io.github.kwensiu.dpis.fonts.hookdomain.Registry
+import io.github.kwensiu.dpis.hooks.HookDomainOverrideStore
 import io.github.kwensiu.dpis.runtime.delivery.RuntimeDebugPropertyBridge
 import io.github.kwensiu.dpis.runtime.font.HyperOsFlutterFontBridge
 import io.github.kwensiu.dpis.runtime.systemserver.PackageUidResolver
@@ -98,9 +98,11 @@ class RuntimePropertyConfigPreferences @JvmOverloads constructor(
             val override =
                 PropertyBridge.readOverride(packageName, targetUserId, propertyReader)
             if (override.customPathEnabled) {
-                values[hookDomainsKey()] = Registry.orderedCustomizableSubset(
+                values[hookDomainsKey()] = HookDomainOverrideStore.formatCsv(
                     override.enabledKnownDomains,
-                ).joinToString(",")
+                    override.unknownDomains,
+                    override.domainScalePercents,
+                )
             }
             values[ConfigPreferenceKeys.TARGET_PACKAGES] = linkedSetOf(packageName)
         }

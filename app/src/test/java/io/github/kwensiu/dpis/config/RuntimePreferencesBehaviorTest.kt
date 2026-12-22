@@ -44,6 +44,30 @@ class RuntimePreferencesBehaviorTest {
     }
 
     @Test
+    fun runtimePreferenceSnapshotCarriesPerDomainHookScales() {
+        val selected = setOf(Registry.ID_RESOURCES_FONT, Registry.ID_WEBVIEW_TEXT_ZOOM)
+        val scales = mapOf(
+            Registry.ID_RESOURCES_FONT to 150,
+            Registry.ID_WEBVIEW_TEXT_ZOOM to 200,
+        )
+        val values = mapOf(
+            PropertyKeys.name(packageName, 999, "compatfont") to "60",
+            PropertyKeys.name(packageName, 999, "hookdomains") to
+                    PropertyBridge.encodeOverrideValue(packageName, selected, scales),
+        )
+        val store = DpisConfigStore(
+            RuntimePropertyConfigPreferences(
+                packageName, userId = 999,
+                propertyReader = { values[it].orEmpty() },
+            ), 999
+        )
+        assertEquals(
+            "resources_font=150,webview_text_zoom=200",
+            store.getPackageFontHookDomainsRaw(packageName),
+        )
+    }
+
+    @Test
     fun diagnosticSwitchesUsePersistentFallbackAndRespectTransientDisable() {
         val values = mutableMapOf(
             "persist.debug.dpis.global_log_enabled" to "1",

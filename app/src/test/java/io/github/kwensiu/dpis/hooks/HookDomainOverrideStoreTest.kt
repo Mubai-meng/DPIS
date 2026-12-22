@@ -149,6 +149,124 @@ class HookDomainOverrideStoreTest {
     }
 
     @Test
+    fun perDomainScalesRoundTripInCustomizableOrder() {
+        val config = DpisConfigStore(FakePrefs())
+        val store = HookDomainOverrideStore(config)
+        assertTrue(
+            store.save(
+                "com.example.app",
+                linkedSetOf("webview_text_zoom", "resources_font", "hyperos_native_flutter"),
+                emptySet(),
+                mapOf(
+                    "webview_text_zoom" to 200,
+                    "resources_font" to 150,
+                    "textview_sp_rewrite" to 120,
+                    "hyperos_native_flutter" to 40,
+                ),
+            )
+        )
+        assertEquals(
+            "resources_font=150,webview_text_zoom=200,hyperos_native_flutter",
+            config.getPackageFontHookDomainsRaw("com.example.app"),
+        )
+        val override = store.read("com.example.app")
+        assertEquals(
+            linkedSetOf("resources_font", "webview_text_zoom", "hyperos_native_flutter"),
+            override.enabledKnownDomains,
+        )
+        assertEquals(
+            mapOf("resources_font" to 150, "webview_text_zoom" to 200),
+            override.domainScalePercents,
+        )
+    }
+
+    @Test
+    fun readDropsMalformedScaleTokensButKeepsDomainsAndUnknowns() {
+        val config = DpisConfigStore(FakePrefs())
+        val store = HookDomainOverrideStore(config)
+        assertTrue(
+            config.setPackageFontHookDomainsRaw(
+                "com.example.app",
+                "resources_font=150,webview_text_zoom=500,textview_sp_rewrite=abc," +
+                        "removed_domain=200,flutter_settings=200",
+            )
+        )
+        val override = store.read("com.example.app")
+        assertEquals(
+            linkedSetOf(
+                "resources_font",
+                "textview_sp_rewrite",
+                "webview_text_zoom",
+                "flutter_settings",
+            ),
+            override.enabledKnownDomains,
+        )
+        assertEquals(linkedSetOf("removed_domain=200"), override.unknownDomains)
+        assertEquals(
+            mapOf("resources_font" to 150, "flutter_settings" to 200),
+            override.domainScalePercents,
+        )
+    }
+
+    @Test
+    fun automaticEquivalentSelectionStaysCustomWhenScalesDiffer() {
+        val automatic = linkedSetOf("resources_font", "webview_text_zoom")
+        val override = HookDomainOverrideStore.automaticIfSelectionMatchesAutomatic(
+            HookDomainOverride(true, automatic, emptySet(), mapOf("resources_font" to 150)),
+            automatic,
+        )
+        assertTrue(override.customPathEnabled)
+        assertEquals(mapOf("resources_font" to 150), override.domainScalePercents)
+        assertEquals(
+            "resources_font=150,webview_text_zoom",
+            HookDomainOverrideStore.rawValueForSelection(
+                automatic,
+                automatic,
+                emptySet(),
+                mapOf("resources_font" to 150),
+            ),
+        )
+        assertNull(
+            HookDomainOverrideStore.rawValueForSelection(
+                automatic,
+                automatic,
+                emptySet(),
+                mapOf("textview_sp_rewrite" to 150),
+            ),
+        )
+    }
+
+    @Test
+    fun saveCustomIfDifferentFromAutomaticPreservesScalesOrRestoresWhenGone() {
+        val config = DpisConfigStore(FakePrefs())
+        val store = HookDomainOverrideStore(config)
+        val automatic = linkedSetOf("resources_font", "webview_text_zoom")
+        assertTrue(
+            store.saveCustomIfDifferentFromAutomatic(
+                "com.example.app",
+                automatic,
+                automatic,
+                emptySet(),
+                mapOf("webview_text_zoom" to 180),
+            )
+        )
+        assertEquals(
+            "resources_font,webview_text_zoom=180",
+            config.getPackageFontHookDomainsRaw("com.example.app"),
+        )
+        assertTrue(
+            store.saveCustomIfDifferentFromAutomatic(
+                "com.example.app",
+                automatic,
+                automatic,
+                emptySet(),
+                emptyMap(),
+            )
+        )
+        assertNull(config.getPackageFontHookDomainsRaw("com.example.app"))
+    }
+
+    @Test
     fun restoringRecommendedKeepsExplicitPackageConfiguration() {
         val config = DpisConfigStore(FakePrefs())
         val store = HookDomainOverrideStore(config)

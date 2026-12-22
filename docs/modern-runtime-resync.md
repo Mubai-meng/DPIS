@@ -23,13 +23,19 @@
 Save, clear, pre-launch sync, and recovery serialize property writes per Android
 owner and package. Full syncs read the owner's persisted settings under the
 package lock and publish Viewport, font, hook domains, and applicable WeChat DPI
-in a single root command. Font-scale-only syncs leave the independent typeface
-mirror intact. Restore clears recheck package membership under the same lock,
-and the first-install scan takes exclusive access for its owner. A package
-batch stops at the first failed property write. Local pending records preserve
-whole-package, font-scale, and typeface clears independently of the configured
-package list. Recovery reads current settings, acknowledges only the scope
-that succeeded, and never schedules another recovery on its own failure.
+in a single root command. Hook-domain publication carries any per-domain scale
+percentages as `domainId=percent` tokens and switches the property value from
+the v2 mask form to the v3 mask-plus-scale form only when an enabled domain has
+a valid scale. The HyperOS native Flutter domain scale is published through the
+scoped `nativefont` mirror, with forcefont kept at the app-wide target; clearing
+targets resets nativefont together with the other font mirrors. Font-scale-only
+syncs leave the independent typeface mirror intact. Restore clears recheck
+package membership under the same lock, and the first-install scan takes
+exclusive access for its owner. A package batch stops at the first failed
+property write. Local pending records preserve whole-package, font-scale, and
+typeface clears independently of the configured package list. Recovery reads
+current settings, acknowledges only the scope that succeeded, and never
+schedules another recovery on its own failure.
 
 Re-enabling an app from the app list, a batch action, or Quick Config queues
 an immediate full sync for each successfully saved package. DPIS Start and
@@ -891,12 +897,38 @@ requested font mode
   |     +-- EffectiveModeResolver => compat
   |     +-- custom hook-chain UI state can select field-rewrite domains
   |     +-- Resources / TextView / Paint / WebView field routes apply in app process
+  |     +-- each customizable domain may override the app target with its own 50..300 scale
   |     +-- TextView setTextSize(float) forwarding guard uses depth ThreadLocal, not getStackTrace
   |
   +-- off
         |
         +-- no font route
 ```
+
+### Per-domain font scale overrides
+
+- Custom hook-chain font domains persist optional per-domain percentages in the
+  existing hook-domain override as `domainId=percent` CSV tokens (`50..300`).
+  Absent, disabled, malformed, or out-of-range values fall back to the app-wide
+  target font scale; unknown tokens stay untouched and clearing the custom
+  override removes the per-domain values.
+- The cross-process hook-domain property keeps `v2:<packageCheck>:<mask+1>`
+  when no enabled domain has a valid scale, and uses
+  `v3:<packageCheck>:<mask+1>:<index=percent,...>` (index into the ordered
+  customizable domain list) otherwise. The target-process reader rebuilds the
+  same override and the resources route's snapshot uses the `resources_font`
+  percentage instead of the app-wide target.
+- TextView SP, absolute, current-px fallback, and Paint fallback installers
+  resolve their own domain percentages; WebView text zoom and Flutter settings
+  resolve their domain percentage against the active app target. SP rewriting
+  removes the `scaledDensity / density` ratio from converted pixels before
+  applying the SP domain factor, and provenance treats a size already applied
+  at another factor as handled so domain percentages cannot compound.
+- HyperOS native Flutter publishes its domain percentage through the scoped
+  `nativefont` property (live and persistent mirrors). The native selector reads
+  a positive nativefont value before forcefont; zero, absent, or non-positive
+  values fall back to forcefont. Clearing targets and first-install cleanup
+  write nativefont zero.
 
 
 ### Environment write surface matrix

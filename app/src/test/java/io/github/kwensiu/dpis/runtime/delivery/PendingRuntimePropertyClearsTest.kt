@@ -304,7 +304,16 @@ class PendingRuntimePropertyClearsTest {
     }
 
     private fun expectedWrites(packageName: String, typefaceId: String = "0") = buildList {
-        val zeroFields = listOf("vp", "vpscale", "vpcfg", "forcefont", "compatfont", "typeface", "hookdomains")
+        val zeroFields = listOf(
+            "vp",
+            "vpscale",
+            "vpcfg",
+            "forcefont",
+            "nativefont",
+            "compatfont",
+            "typeface",
+            "hookdomains",
+        )
         val offFields = listOf("vptype", "vpmode", "fontmode")
         for (persistent in listOf(false, true)) {
             for (field in zeroFields) {

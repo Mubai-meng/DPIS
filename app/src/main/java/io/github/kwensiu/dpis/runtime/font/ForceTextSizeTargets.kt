@@ -46,10 +46,7 @@ internal object ForceTextSizeTargets {
             if (!isCommentLikeNode(textView) || !TextSizePolicy.isScaleFactorActive(factor)) {
                 return false
             }
-            if (TextViewProvenanceTracker.hasStrongerProvenanceForCurrentPxFallback(
-                    textView, factor
-                )
-            ) {
+            if (hasStrongerProvenance(textView, factor)) {
                 return false
             }
             val currentPx = textView.textSize
@@ -124,10 +121,7 @@ internal object ForceTextSizeTargets {
         if (isKnownAppliedTextSize(textView, currentPx, factor)) {
             return false
         }
-        if (TextViewProvenanceTracker.hasStrongerProvenanceForCurrentPxFallback(
-                textView, factor
-            )
-        ) {
+        if (hasStrongerProvenance(textView, factor)) {
             return false
         }
         val expectedPx = FieldRewriteMath.resolveScaledTextSize<TextView?>(
@@ -166,10 +160,7 @@ internal object ForceTextSizeTargets {
         if (isKnownAppliedTextSize(textView, currentPx, factor)) {
             return true
         }
-        if (TextViewProvenanceTracker.hasStrongerProvenanceForCurrentPxFallback(
-                textView, factor
-            )
-        ) {
+        if (hasStrongerProvenance(textView, factor)) {
             return false
         }
         val expectedPx = FieldRewriteMath.resolveScaledTextSize<TextView?>(
@@ -177,6 +168,10 @@ internal object ForceTextSizeTargets {
         )
         return expectedPx > 0f && !shouldApplyTargetSize(textView, expectedPx)
     }
+
+    private fun hasStrongerProvenance(textView: TextView, factor: Float): Boolean =
+        TextViewProvenanceTracker.hasStrongerProvenanceForCurrentPxFallback(textView, factor) ||
+            TextViewProvenanceTracker.hasStrongerProvenance(textView)
 
     internal fun shouldApplyTargetSize(textView: TextView?, targetPx: Float): Boolean {
         if (textView == null || targetPx <= 0f) {

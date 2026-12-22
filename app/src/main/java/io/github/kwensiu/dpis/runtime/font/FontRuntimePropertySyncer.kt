@@ -3,6 +3,7 @@ package io.github.kwensiu.dpis.runtime.font
 import io.github.kwensiu.dpis.config.DpisConfigStore
 import io.github.kwensiu.dpis.fonts.hookdomain.Decision
 import io.github.kwensiu.dpis.fonts.runtime.FontApplyMode
+import io.github.kwensiu.dpis.hooks.HookDomainOverrideStore
 import io.github.kwensiu.dpis.runtime.transport.RootCommandRunner
 
 object FontRuntimePropertySyncer {
@@ -90,19 +91,22 @@ object FontRuntimePropertySyncer {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun buildTargetCommandForTest(
         packageName: String,
         fontScalePercent: Int,
         mode: String?,
         hyperOsNativeFontHookEnabled: Boolean,
         userId: Int,
+        hyperOsNativeFontPercent: Int? = null,
     ): String =
         buildTargetCommand(
             packageName,
             fontScalePercent,
             mode,
             hyperOsNativeFontHookEnabled,
-            userId
+            userId,
+            hyperOsNativeFontPercent,
         )
 
     @JvmStatic
@@ -123,6 +127,7 @@ object FontRuntimePropertySyncer {
         mode: String?,
         hyperOsNativeFontHookEnabled: Boolean,
         userId: Int,
+        hyperOsNativeFontPercent: Int? = null,
     ): String {
         val normalizedMode = FontApplyMode.normalize(mode)
         val enabled = fontScalePercent > 0 && FontApplyMode.isEnabled(normalizedMode)
@@ -135,6 +140,11 @@ object FontRuntimePropertySyncer {
         val forceFontValue = if (enabled &&
             (FontApplyMode.FIELD_REWRITE == normalizedMode || hyperOsNativeFontHookEnabled)
         ) fontScalePercent else 0
+        // A positive nativefont.* takes precedence over forcefont.* in the native reader.
+        // Keeping it 0 when the native hook is off preserves the legacy forcefont path.
+        val nativeFontValue = if (enabled && hyperOsNativeFontHookEnabled) {
+            hyperOsNativeFontPercent?.takeIf { it > 0 } ?: fontScalePercent
+        } else 0
         val compatMode = if (enabled) normalizedMode else FontApplyMode.OFF
         return buildSetCommand(
             HyperOsFlutterFontBridge.compatFontPropertyNameForPackage(packageName, userId),
@@ -160,6 +170,12 @@ object FontRuntimePropertySyncer {
         ) + "; " + buildBestEffortSetCommand(
             HyperOsFlutterFontBridge.persistentForcePropertyNameForPackage(packageName, userId),
             forceFontValue,
+        ) + "; " + buildSetCommand(
+            HyperOsFlutterFontBridge.nativeFontPropertyNameForPackage(packageName, userId),
+            nativeFontValue,
+        ) + "; " + buildBestEffortSetCommand(
+            HyperOsFlutterFontBridge.persistentNativeFontPropertyNameForPackage(packageName, userId),
+            nativeFontValue,
         )
     }
 
@@ -188,12 +204,23 @@ object FontRuntimePropertySyncer {
         } else {
             FontApplyMode.OFF
         }
+        val hyperOsNativeEnabled =
+            fontScalePercent != null && Decision.isHyperOsNativeFlutterEnabled(store, packageName)
+        val hyperOsNativePercent = if (hyperOsNativeEnabled) {
+            HyperOsFlutterFontBridge.effectiveHyperOsNativePercent(
+                HookDomainOverrideStore(store).read(packageName),
+                fontScalePercent,
+            )
+        } else {
+            null
+        }
         val fontScale = buildTargetCommand(
             packageName,
             fontScalePercent ?: 0,
             mode,
-            fontScalePercent != null && Decision.isHyperOsNativeFlutterEnabled(store, packageName),
+            hyperOsNativeEnabled,
             userId,
+            hyperOsNativePercent,
         )
         val typeface = buildTypefaceCommand(
             packageName,

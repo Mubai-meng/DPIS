@@ -326,6 +326,7 @@ private fun WearHookChainEditorPage(
     val automatic = resetDomains || !override.customPathEnabled
     val selected = if (automatic) automaticDomains else override.enabledKnownDomains
     val unknown = if (automatic) emptySet() else override.unknownDomains
+    val scales = if (automatic) emptyMap() else override.domainScalePercents
     val effectiveViewportApplyMode = ViewportApplyMode.normalize(viewportApplyMode)
         .let { if (it == ViewportApplyMode.OFF) ViewportApplyMode.AUTO else it }
     if (destination == ConfigEditorDestination.HOOK_CHAIN_INTERFACE) {
@@ -374,7 +375,14 @@ private fun WearHookChainEditorPage(
             Registry.orderedCustomizableDisplayIdsList().forEach { id ->
                 wearSwitch("domain:$id", Registry.titleResFor(id), selected.contains(id), editable) { checked ->
                     val next = selected.toMutableSet().apply { if (checked) add(id) else remove(id) }
-                    val raw = HookDomainOverrideStore.rawValueForSelection(next, automaticDomains, unknown)
+                    val nextScales = if (checked) {
+                        scales
+                    } else {
+                        scales.filterKeys { it != id }
+                    }
+                    val raw = HookDomainOverrideStore.rawValueForSelection(
+                        next, automaticDomains, unknown, nextScales
+                    )
                     onChanged(raw.orEmpty(), raw == null, effectiveViewportApplyMode, false)
                 }
             }

@@ -31,6 +31,7 @@ object RuntimePropertyInstallCleanup {
         "vpcfg" to "0",
         "vpmode" to ViewportApplyMode.OFF,
         "forcefont" to "0",
+        "nativefont" to "0",
         "compatfont" to "0",
         "fontmode" to FontApplyMode.OFF,
         "typeface" to "0",

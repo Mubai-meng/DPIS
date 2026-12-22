@@ -66,6 +66,16 @@ object TextViewProvenanceTracker {
             }
         } ?: false
 
+    /**
+     * A view already handled by a stronger domain must not be rescaled by the current-px
+     * fallback when domains use different per-domain scale percentages.
+     */
+    @JvmStatic
+    fun hasStrongerProvenance(textView: Any?): Boolean =
+        getEntry(textView)?.let {
+            synchronized(it) { it.source in STRONGER_SOURCES }
+        } ?: false
+
     @JvmStatic
     fun appliedTargetForFactor(textView: Any?, factor: Float): Float? =
         getEntry(textView)?.let { entry ->
