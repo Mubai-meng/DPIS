@@ -458,6 +458,7 @@ internal object ResourceProjectionDiagnostics {
     }
 
     private fun logIfChanged(key: String?, message: () -> String): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         if (key == null) {
             DpisLog.i(message())
             return true

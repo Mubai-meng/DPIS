@@ -7,6 +7,7 @@ import io.github.kwensiu.dpis.fonts.hookdomain.Decision
 import io.github.kwensiu.dpis.viewport.ViewportApplyMode
 import io.github.kwensiu.dpis.viewport.ViewportPropertyBridge
 import io.github.kwensiu.dpis.viewport.ViewportTargetSpec
+import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Supplier
 
 data class ConfigLookupDiagnostics(
@@ -168,7 +169,7 @@ class PerAppDisplayConfigSource(
         )
     }
 
-    fun getConfiguredPackages(): MutableSet<String?> = getSnapshot().getConfiguredPackages().toMutableSet()
+    fun getConfiguredPackages(): Set<String?> = getSnapshot().getConfiguredPackages()
     fun isSystemServerHooksEnabled(): Boolean = getSnapshot().isSystemServerHooksEnabled()
 
     private fun getSnapshot(): ConfigSnapshot =
@@ -188,16 +189,38 @@ class PerAppDisplayConfigSource(
         @JvmStatic
         fun withLegacyRuntimePropertyFallback(
             snapshotProvider: SnapshotProvider?,
-        ) = PerAppDisplayConfigSource(
-            snapshotProvider,
-            PackageFallbackProvider { packageName, userId ->
-                ConfigSnapshotLoader.fromStore(
-                    DpisConfigStore(
-                        RuntimePropertyConfigPreferences(packageName, userId = userId),
-                        userId,
-                    ),
-                ).getPackage(packageName, userId)
-            },
+        ): PerAppDisplayConfigSource {
+            val fallbackCache = ConcurrentHashMap<FallbackKey, CachedFallback>()
+            return PerAppDisplayConfigSource(
+                snapshotProvider,
+                PackageFallbackProvider { packageName, userId ->
+                    val key = FallbackKey(packageName, userId)
+                    val now = System.currentTimeMillis()
+                    val cached = fallbackCache[key]
+                    if (cached != null &&
+                        now - cached.loadedAtMillis < FALLBACK_CACHE_TTL_MILLIS
+                    ) {
+                        return@PackageFallbackProvider cached.value
+                    }
+                    val loaded = ConfigSnapshotLoader.fromStore(
+                        DpisConfigStore(
+                            RuntimePropertyConfigPreferences(packageName, userId = userId),
+                            userId,
+                        ),
+                    ).getPackage(packageName, userId)
+                    fallbackCache[key] = CachedFallback(loaded, now)
+                    loaded
+                },
+            )
+        }
+
+        private const val FALLBACK_CACHE_TTL_MILLIS = 2_000L
+
+        private data class FallbackKey(val packageName: String, val userId: Int)
+
+        private class CachedFallback(
+            val value: PackageConfigSnapshot?,
+            val loadedAtMillis: Long,
         )
     }
 

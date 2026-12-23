@@ -124,6 +124,18 @@ class MutationPolicyTest {
                 setOf("com.android.chrome")
             )
         )
+        assertFalse(
+            // A resolved window with an explicit owner is authoritative; its text
+            // mentioning another package must not drag every relayout into the
+            // expensive toString scan.
+            RelayoutWindow.shouldInspectResolvedRelayoutTargetForTest(
+                FakeWindow(
+                    "Window{u0 com.android.chrome/TransientDialog}",
+                    packageName = "com.other.app",
+                ),
+                setOf("com.android.chrome")
+            )
+        )
         assertTrue(
             RelayoutWindow.canApplyRelayoutMutationForTest(
                 FakeWindow(

@@ -22,6 +22,7 @@ class HookInstaller private constructor() {
     companion object {
         val CONFIGURATION_FIELD_NAMES = arrayOf(
             "mergedConfiguration",
+            "mMergedConfiguration",
             "mLastReportedConfiguration",
             "mTmpConfig",
             "configuration",

@@ -8,10 +8,23 @@ import io.github.kwensiu.dpis.config.PerAppDisplayConfigSource
 import io.github.kwensiu.dpis.diagnostics.DpisLog
 import io.github.kwensiu.dpis.viewport.PerAppDisplayEnvironment
 import io.github.kwensiu.dpis.viewport.PerAppDisplayOverrideCalculator
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /** DisplayManagerService info callback. The calling uid selects the configured package. */
 object DisplayManagerInfo {
+    private val NO_PACKAGE = Any()
+
+    // getDisplayInfo is called on every EDR brightness update and display query.
+    // Resolution was O(configuredPackages) reflection work per call; cache the
+    // per-uid answer until the config snapshot set instance changes.
+    private class UidCache(val packages: Set<String?>) {
+        val byUid = ConcurrentHashMap<Int, Any>()
+    }
+
+    @Volatile
+    private var uidCache: UidCache? = null
+
     @JvmStatic
     fun apply(source: PerAppDisplayConfigSource?, entryName: String?, displayInfo: Any?) {
         if (displayInfo == null || source == null) {
@@ -102,8 +115,29 @@ object DisplayManagerInfo {
         userId: Int,
     ): String? {
         if (callingUid <= 0) return null
+        val packages = source.getConfiguredPackages()
+        var cache = uidCache
+        if (cache == null || cache.packages !== packages) {
+            cache = UidCache(packages)
+            uidCache = cache
+        }
+        val cached = cache.byUid[callingUid]
+        if (cached != null) {
+            return if (cached === NO_PACKAGE) null else cached as String
+        }
+        val resolved = computeConfiguredPackage(source, packages, callingUid, userId)
+        cache.byUid[callingUid] = resolved ?: NO_PACKAGE
+        return resolved
+    }
+
+    private fun computeConfiguredPackage(
+        source: PerAppDisplayConfigSource,
+        packages: Set<String?>,
+        callingUid: Int,
+        userId: Int,
+    ): String? {
         var fallbackPackage: String? = null
-        for (packageName in source.getConfiguredPackages()) {
+        for (packageName in packages) {
             val configuredName = packageName ?: continue
             if (HookInstaller.configuredUid(configuredName, callingUid) != callingUid) {
                 continue

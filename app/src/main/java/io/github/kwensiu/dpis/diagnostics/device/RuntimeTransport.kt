@@ -23,6 +23,8 @@ object RuntimeTransport {
     private const val SESSION_PROPERTY = "debug.dpis.diag.session"
     private const val EVENT_FILE_NAME = "runtime-events.jsonl"
     private val MAX_EXPORT_BYTES = 256L * 1024L
+    private val SESSION_ID_PATTERN = Regex("[0-9a-fA-F-]{36}")
+    private const val ADVERTISEMENT_CACHE_MILLIS = 1000L
 
     @Volatile
     private var activeSession: Session? = null
@@ -32,6 +34,12 @@ object RuntimeTransport {
 
     @Volatile
     private var remoteSession: RemoteSession? = null
+
+    @Volatile
+    private var advertisedCapture = false
+
+    @Volatile
+    private var advertisedCheckedAtMillis = 0L
     private val STATE_LOCK = Any()
     private val CLOSED_EVENT_PATHS = ConcurrentHashMap.newKeySet<String>()
 
@@ -133,6 +141,7 @@ object RuntimeTransport {
             activeSession = Session(eventPath, true, "")
             remoteSession = null
             lastMarkerCheckMillis = 0L
+            invalidateAdvertisementCache()
             pendingDiscoveryDiagnostic = null
             discoveryAttempts = 0L
             unavailableDiscoveryCount = 0L
@@ -313,7 +322,7 @@ object RuntimeTransport {
             return remote.sessionId ?: "unknown"
         }
         val propertySessionId = readSystemProperty(SESSION_PROPERTY)
-        return propertySessionId.takeIf { it.matches("[0-9a-fA-F-]{36}".toRegex()) } ?: "unknown"
+        return propertySessionId.takeIf { it.matches(SESSION_ID_PATTERN) } ?: "unknown"
     }
 
     /**
@@ -344,6 +353,7 @@ object RuntimeTransport {
             activeSession = null
             remoteSession = RemoteSession.connected(eventPath, sessionId)
             lastMarkerCheckMillis = checkedAtMillis
+            invalidateAdvertisementCache()
             CLOSED_EVENT_PATHS.remove(eventPath)
         }
     }
@@ -355,6 +365,7 @@ object RuntimeTransport {
             activeSession = Session(eventPath, true, "")
             remoteSession = null
             lastMarkerCheckMillis = 0L
+            invalidateAdvertisementCache()
             CLOSED_EVENT_PATHS.remove(eventPath)
         }
     }
@@ -492,8 +503,34 @@ object RuntimeTransport {
         if (transportClosing) return false
         val local = activeSession
         if (local != null && local.available) return true
-        return readMarkerEventPath().isNotBlank() ||
+        // This gate runs on every system_server hook dispatch and every slow app-side
+        // resource/display callback. Reading the marker file and session property is a
+        // stat + JNI property read, so cache the closed answer for the same 1s cadence
+        // remote-session discovery already uses instead of paying it per callback.
+        val now = System.currentTimeMillis()
+        val checkedAt = advertisedCheckedAtMillis
+        if (checkedAt != 0L && now - checkedAt in 0 until ADVERTISEMENT_CACHE_MILLIS) {
+            return advertisedCapture
+        }
+        synchronized(STATE_LOCK) {
+            val refreshedNow = System.currentTimeMillis()
+            val refreshedCheckedAt = advertisedCheckedAtMillis
+            if (refreshedCheckedAt != 0L &&
+                refreshedNow - refreshedCheckedAt in 0 until ADVERTISEMENT_CACHE_MILLIS
+            ) {
+                return advertisedCapture
+            }
+            val advertised = readMarkerEventPath().isNotBlank() ||
                 readSystemProperty(SESSION_PROPERTY).isNotBlank()
+            advertisedCapture = advertised
+            advertisedCheckedAtMillis = refreshedNow
+            return advertised
+        }
+    }
+
+    private fun invalidateAdvertisementCache() {
+        advertisedCheckedAtMillis = 0L
+        advertisedCapture = false
     }
 
     /**
@@ -572,7 +609,7 @@ object RuntimeTransport {
         val markerEventPath = readMarkerEventPath()
         val sessionId = readSystemProperty(SESSION_PROPERTY)
         val propertyEventPath = if (
-            !sessionId.isBlank() && sessionId.matches("[0-9a-fA-F-]{36}".toRegex())
+            !sessionId.isBlank() && sessionId.matches(SESSION_ID_PATTERN)
         ) {
             DIRECTORY + "/" + sessionId + "-" + EVENT_FILE_NAME
         } else {
@@ -840,6 +877,7 @@ object RuntimeTransport {
             activeSession = null
             remoteSession = null
             lastMarkerCheckMillis = 0L
+            invalidateAdvertisementCache()
             return session
         }
     }
@@ -896,7 +934,7 @@ object RuntimeTransport {
             return null
         }
         return eventPath.substring(prefix.length, eventPath.length - suffix.length)
-            .takeIf { it.matches("[0-9a-fA-F-]{36}".toRegex()) }
+            .takeIf { it.matches(SESSION_ID_PATTERN) }
     }
 
 

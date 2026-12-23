@@ -342,6 +342,11 @@ object RuntimeHotPathEvents {
         detail: String?,
         plane: String?,
     ) {
+        if (!isCaptureOpen() && !DpisLog.isLogEnabled() &&
+            !RuntimeTransport.isCaptureAdvertised()
+        ) {
+            return
+        }
         record(packageName, categoryRoute, routeName, stage, detail, plane)
     }
 

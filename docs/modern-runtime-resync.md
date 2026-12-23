@@ -442,6 +442,12 @@ Current structure note:
 
 - `system_server` hook entry definitions now live in a dedicated catalog so the
   shared installer no longer owns raw entry arrays inline;
+- `relayout-dispatch` and `display-policy-layout` resolve package owners from
+  explicit window fields (attrs/activity record/token and layout arguments) and
+  `PackageNames`/`SnapshotProbe` traversal is bounded to small containers and a
+  fixed node budget; `display-manager-info` caches per-uid package selection per
+  config snapshot. Diagnostics remain gated so a closed capture builds no
+  evidence strings;
 - 102 may assign stable hook ids for those entries as future maintenance
   anchors, but `system_server` still does not advertise replay/hot-reload
   support until install ownership is narrowed beyond the current process-scoped

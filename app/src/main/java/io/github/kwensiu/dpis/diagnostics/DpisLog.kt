@@ -78,6 +78,13 @@ object DpisLog {
     @JvmStatic
     fun isLoggingEnabled(): Boolean = loggingEnabled || isDiagnosticCaptureActive()
 
+    /**
+     * Same gate [i]/[w]/[e] use. Hot-path diagnostic helpers call this before building
+     * strings or touching their change-detection maps so a disabled logger costs one check.
+     */
+    @JvmStatic
+    fun isLogEnabled(): Boolean = shouldLog()
+
     @JvmStatic
     fun isDebugLoggingEnabled(): Boolean = BuildConfig.DEBUG || isDiagnosticCaptureActive()
 

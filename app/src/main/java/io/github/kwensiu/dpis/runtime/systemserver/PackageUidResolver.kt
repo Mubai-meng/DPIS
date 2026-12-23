@@ -187,20 +187,9 @@ class PackageUidResolver(
             if (uid < 0) {
                 return null
             }
-            try {
-                val userHandle = android.os.UserHandle::class.java
-                    .getMethod("getUserHandleForUid", Integer.TYPE)
-                    .invoke(null, uid)
-                if (userHandle != null) {
-                    val identifier = userHandle.javaClass
-                        .getMethod("getIdentifier")
-                        .invoke(userHandle)
-                    if (identifier is Int) {
-                        return identifier
-                    }
-                }
-            } catch (_: Throwable) {
-            }
+            // UserHandle.getUserHandleForUid(uid).getIdentifier() is exactly
+            // uid / PER_USER_RANGE for every Android user id. Reflection here
+            // allocated Method copies/varargs on every system_server callback.
             return uid / PER_USER_RANGE
         }
     }

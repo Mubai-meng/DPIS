@@ -17,7 +17,7 @@ object HotPathInspector {
         if (configuredPackages.isNullOrEmpty()) {
             return false
         }
-        if (containsConfiguredPackageHint(self.toJavaString(), configuredPackages)) {
+        if (inspectObject(self, configuredPackages)) {
             return true
         }
         if (args.isNullOrEmpty()) {
@@ -25,11 +25,34 @@ object HotPathInspector {
         }
         val maxArgs = min(args.size, maxArgsToInspect(entryName))
         for (i in 0 until maxArgs) {
-            if (containsConfiguredPackageHint(args[i].toJavaString(), configuredPackages)) {
+            if (inspectObject(args[i], configuredPackages)) {
                 return true
             }
         }
         return false
+    }
+
+    private fun inspectObject(value: Any?, configuredPackages: Set<String>): Boolean {
+        if (value == null) return false
+        if (value is String) return containsConfiguredPackageHint(value, configuredPackages)
+        if (value is Number || value is Boolean || value is Char) return false
+        if (value.javaClass.name == "com.android.server.wm.DisplayPolicy") {
+            // DisplayPolicy is the hook receiver, not a window owner. Calling its
+            // toString on every layout pass allocated for no package hint.
+            return false
+        }
+        val owners = RelayoutWindow.ownerPackages(value)
+        if (owners.isNotEmpty()) {
+            // An object carrying explicit owner packages is authoritative: skip
+            // WindowState.toString() (large string allocation) on hot layout paths.
+            for (owner in owners) {
+                if (configuredPackages.contains(owner)) {
+                    return true
+                }
+            }
+            return false
+        }
+        return containsConfiguredPackageHint(value.toString(), configuredPackages)
     }
 
     private fun maxArgsToInspect(entryName: String?): Int =
@@ -58,5 +81,4 @@ object HotPathInspector {
         return false
     }
 
-    private fun Any?.toJavaString(): String = if (this == null) "null" else toString()
 }

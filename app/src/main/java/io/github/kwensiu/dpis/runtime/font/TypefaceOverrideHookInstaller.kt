@@ -399,6 +399,7 @@ object TypefaceOverrideHookInstaller {
     }
 
     private fun logIfChanged(key: String?, message: String): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         val previous = LAST_MESSAGES.put(key, message)
         if (message != previous) {
             DpisLog.i(message)

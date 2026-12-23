@@ -8,7 +8,13 @@ data class PackageUidEvidence(
 )
 
 object PackageNames {
-    private const val MAX_RECURSION_DEPTH = 5
+    private const val MAX_RECURSION_DEPTH = 4
+    // A relayout/layout hook receives framework objects such as WindowState and
+    // DisplayContent whose full field graph cannot be walked per callback. Keep
+    // the recursive search strictly bounded: a small node budget and shallow
+    // generic field walk find real package owners without an allocation storm.
+    private const val MAX_VISITED_NODES = 96
+    private const val MAX_WALK_FIELDS = 32
     private val STRING_METHOD_NAMES = arrayOf(
         "getOwningPackage",
         "getPackageName",
@@ -29,6 +35,7 @@ object PackageNames {
         "packageName", "mPackageName", "package", "launchedFromPackage",
     )
     private val OBJECT_FIELD_NAMES = arrayOf(
+        "mAttrs",
         "intent",
         "mIntent",
         "component",
@@ -48,9 +55,11 @@ object PackageNames {
 
     @JvmStatic
     fun find(self: Any?, args: List<*>): String? {
-        findRecursive(self, 0)?.let { return it }
+        val budget = SearchBudget()
+        findRecursive(self, 0, budget)?.let { return it }
         for (arg in args) {
-            findRecursive(arg, 0)?.let { return it }
+            if (budget.remaining <= 0) break
+            findRecursive(arg, 0, budget)?.let { return it }
         }
         return null
     }
@@ -166,13 +175,16 @@ object PackageNames {
                 trimmed.contains("}")) && trimmed[0].isLowerCase()
     }
 
-    private fun findRecursive(target: Any?, depth: Int): String? {
-        if (target == null || depth > MAX_RECURSION_DEPTH) {
+    private class SearchBudget(var remaining: Int = MAX_VISITED_NODES)
+
+    private fun findRecursive(target: Any?, depth: Int, budget: SearchBudget): String? {
+        if (target == null || depth > MAX_RECURSION_DEPTH || budget.remaining <= 0) {
             return null
         }
-        if (target is String && isLikely(target)) {
-            return target
+        if (target is String) {
+            return if (isLikely(target)) target else null
         }
+        budget.remaining--
         for (methodName in STRING_METHOD_NAMES) {
             val fromMethod = Reflection.invokeStringMethod(
                 target, methodName,
@@ -182,9 +194,11 @@ object PackageNames {
             }
         }
         for (methodName in OBJECT_METHOD_NAMES) {
+            if (budget.remaining <= 0) return null
             val nestedPackage = findRecursive(
                 Reflection.invokeObjectMethod(target, methodName),
                 depth + 1,
+                budget,
             )
             if (nestedPackage != null) {
                 return nestedPackage
@@ -197,33 +211,45 @@ object PackageNames {
             }
         }
         for (fieldName in OBJECT_FIELD_NAMES) {
+            if (budget.remaining <= 0) return null
             val nestedPackage = findRecursive(
                 Reflection.readField(target, fieldName),
                 depth + 1,
+                budget,
             )
             if (nestedPackage != null) {
                 return nestedPackage
             }
         }
-        for (field in Reflection.getAllFields(target.javaClass)) {
-            if (field.type.isPrimitive || field.type.isEnum) {
-                continue
-            }
-            try {
-                field.isAccessible = true
-                val nested = field.get(target)
-                if (nested == null || nested === target || field.name == "this\$0") {
+        val allFields = Reflection.getAllFields(target.javaClass)
+        if (depth <= 1 && allFields.size <= MAX_WALK_FIELDS) {
+            for (field in allFields) {
+                if (budget.remaining <= 0) return null
+                if (field.type.isPrimitive || field.type.isEnum) {
                     continue
                 }
-                val value = findRecursive(nested, depth + 1)
-                if (value != null) {
-                    return value
+                try {
+                    field.isAccessible = true
+                    val nested = field.get(target)
+                    if (nested == null || nested === target || field.name == "this\$0") {
+                        continue
+                    }
+                    val value = findRecursive(nested, depth + 1, budget)
+                    if (value != null) {
+                        return value
+                    }
+                } catch (_: Exception) {
+                    // Continue probing inaccessible or platform-owned fields.
                 }
-            } catch (_: Exception) {
-                // Continue probing inaccessible or platform-owned fields.
             }
         }
-        return extractFromText(target.toString())
+        // Text extraction walks toString() of the object, which is prohibitively
+        // large for WindowState/DisplayContent-style framework objects. Only
+        // use it for small wrapper objects at the search root.
+        if (depth == 0 || allFields.size <= MAX_WALK_FIELDS) {
+            return extractFromText(target.toString())
+        }
+        return null
     }
 
     private fun extractFromText(value: String?): String? {

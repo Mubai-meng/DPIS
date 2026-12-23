@@ -23,11 +23,20 @@ internal object DisplayViewportFallback {
 
     @Volatile
     private var currentPackageNameUnavailable = false
+
+    @Volatile
+    private var currentPackageCachedAtMillis = 0L
+
+    @Volatile
+    private var currentPackageCached: String? = null
     private val RUNTIME_FALLBACK_OVERRIDES = ConcurrentHashMap<String, RuntimeFallbackOverride>()
+    private const val CURRENT_PACKAGE_CACHE_MILLIS = 1000L
 
     fun resetForHotReload() {
         currentPackageNameMethod = null
         currentPackageNameUnavailable = false
+        currentPackageCachedAtMillis = 0L
+        currentPackageCached = null
         RUNTIME_FALLBACK_OVERRIDES.clear()
     }
 
@@ -196,6 +205,11 @@ internal object DisplayViewportFallback {
     // ActivityThread provides the executing target package; this hook has no public equivalent.
     @Suppress("PrivateApi", "DiscouragedPrivateApi")
     fun resolveCurrentPackageName(): String? {
+        val now = System.currentTimeMillis()
+        val checkedAt = currentPackageCachedAtMillis
+        if (checkedAt != 0L && now - checkedAt in 0 until CURRENT_PACKAGE_CACHE_MILLIS) {
+            return currentPackageCached
+        }
         try {
             var method = currentPackageNameMethod
             if (method == null) {
@@ -215,9 +229,14 @@ internal object DisplayViewportFallback {
                 return null
             }
             val value = method.invoke(null)
-            return if (value is String) value else null
+            val resolved = if (value is String) value else null
+            currentPackageCached = resolved
+            currentPackageCachedAtMillis = now
+            return resolved
         } catch (ignored: Throwable) {
             currentPackageNameUnavailable = true
+            currentPackageCached = null
+            currentPackageCachedAtMillis = now
             return null
         }
     }

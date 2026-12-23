@@ -371,6 +371,10 @@ object ViewRootProbeHookInstaller {
             return
         }
         val packageName = installedPackageName ?: return
+        // The frame override is compiled off (WindowFrameOverride.ENABLED == false)
+        // in this build; bail before the per-frame display-record lookup so setFrame
+        // does not pay a synchronized state walk on every traversal.
+        if (!WindowFrameOverride.isEnabled()) return
         val snapshot = ProcessRuntimeSnapshotRegistry.forPackage(packageName) ?: return
         val override = VirtualDisplayState.findDisplayRecordForTarget(
             packageName,

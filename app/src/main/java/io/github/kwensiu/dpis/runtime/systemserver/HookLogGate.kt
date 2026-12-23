@@ -13,6 +13,7 @@ object HookLogGate {
 
     @JvmStatic
     fun logIfChanged(key: String?, message: String?, minIntervalMs: Long): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         val nowMs = System.currentTimeMillis()
         val lookupKey = key!!
         val previous = LAST_PROBE_LOGS[lookupKey]

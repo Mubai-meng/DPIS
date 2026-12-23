@@ -85,14 +85,16 @@ object HookCallback {
                 }
                 val displayManagerResult = originalCall.invoke { chain.proceed() }
                 DisplayManagerInfo.apply(source, entryName, displayManagerResult)
-                recordCallbackEvidence(
-                    entryName,
-                    "callback_returned",
-                    null,
-                    null,
-                    capture(thisObject, listOf(displayManagerResult)),
-                    "branch=display_manager",
-                )
+                if (shouldRecordEvidence(entryName, "callback_returned")) {
+                    recordCallbackEvidence(
+                        entryName,
+                        "callback_returned",
+                        null,
+                        null,
+                        capture(thisObject, listOf(displayManagerResult)),
+                        "branch=display_manager",
+                    )
+                }
                 return displayManagerResult
             }
 
@@ -100,91 +102,107 @@ object HookCallback {
             val currentConfiguredPackages =
                 source.getConfiguredPackages() as Set<String>
             val contextObject = contextObject(entryName, thisObject, args)
-            val contextArgs = contextArgs(contextObject, thisObject, args)
             val shouldInspectHotEntry = RelayoutWindow.shouldInspect(
                 entryName,
                 contextObject,
-                contextArgs,
+                args,
                 contextObject !== thisObject,
                 currentConfiguredPackages,
             )
             if (!shouldInspectHotEntry) {
-                recordCallbackEvidence(
-                    entryName,
-                    "callback_skipped",
-                    PackageNames.find(contextObject, contextArgs.orEmpty()),
-                    null,
-                    entrySnapshot,
-                    "reason=hot_entry_filter",
-                )
+                if (shouldRecordEvidence(entryName, "callback_skipped")) {
+                    val skippedArgs = contextArgs(contextObject, thisObject, args)
+                    recordCallbackEvidence(
+                        entryName,
+                        "callback_skipped",
+                        PackageNames.find(contextObject, skippedArgs.orEmpty()),
+                        null,
+                        entrySnapshot,
+                        "reason=hot_entry_filter",
+                    )
+                }
                 if (loggingEnabled) {
+                    val skippedArgs = contextArgs(contextObject, thisObject, args)
                     HookLog.logCallbackStage(
                         entryName,
                         "inspection_skip",
-                        PackageNames.find(contextObject, contextArgs.orEmpty()),
+                        PackageNames.find(contextObject, skippedArgs.orEmpty()),
                         null,
                         "reason=hot_entry_filter",
                     )
                 }
                 return originalCall.invoke { chain.proceed() }
             }
+            val contextArgs = contextArgs(contextObject, thisObject, args)
             if (loggingEnabled && HookLogGate.shouldLogInterceptEnter(entryName)) {
                 HookLog.logInterceptEnter(entryName, contextObject, contextArgs)
             }
             var resolvedUserId: Int? = null
-            val resolvedPackage = ConfiguredPackage.resolveForEntry(
-                entryName,
-                contextObject,
-                contextArgs,
-                ConfiguredPackage.Lookup { candidatePackage ->
-                    val packageName = candidatePackage
-                    if (packageName == null) {
-                        if (loggingEnabled) {
-                            HookLog.logIdentityMissing(entryName, null, "candidate_package_missing")
-                        }
-                        return@Lookup null
-                    }
-                    val evidence = PackageNames.findUidEvidence(
-                        packageName,
-                        contextObject,
-                        contextArgs.orEmpty(),
-                    )
-                    if (evidence == null) {
-                        if (loggingEnabled) {
-                            HookLog.logIdentityMissing(entryName, packageName, "uid_missing")
-                        }
-                        return@Lookup null
-                    }
-                    val userId = PackageUidResolver.userIdFromUid(evidence.uid) ?: run {
-                        if (loggingEnabled) {
-                            HookLog.logIdentityMissing(entryName, packageName, "user_unresolved")
-                        }
-                        return@Lookup null
-                    }
-                    resolvedUserId = userId
+            val lookup = ConfiguredPackage.Lookup { candidatePackage ->
+                val packageName = candidatePackage
+                if (packageName == null) {
                     if (loggingEnabled) {
-                        HookLog.logIdentityResolved(
-                            entryName,
-                            packageName,
-                            evidence.uid,
-                            userId,
-                            evidence.source,
-                        )
+                        HookLog.logIdentityMissing(entryName, null, "candidate_package_missing")
                     }
-                    val lookup = source.inspect(PackageIdentity(packageName, userId))
+                    return@Lookup null
+                }
+                val evidence = PackageNames.findUidEvidence(
+                    packageName,
+                    contextObject,
+                    contextArgs.orEmpty(),
+                )
+                if (evidence == null) {
                     if (loggingEnabled) {
-                        HookLog.logSourceLookup(entryName, lookup)
+                        HookLog.logIdentityMissing(entryName, packageName, "uid_missing")
                     }
-                    val selected = ConfigSelection.selectConfigForSystemServerEntry(
+                    return@Lookup null
+                }
+                val userId = PackageUidResolver.userIdFromUid(evidence.uid) ?: run {
+                    if (loggingEnabled) {
+                        HookLog.logIdentityMissing(entryName, packageName, "user_unresolved")
+                    }
+                    return@Lookup null
+                }
+                resolvedUserId = userId
+                if (loggingEnabled) {
+                    HookLog.logIdentityResolved(
                         entryName,
-                        lookup.config,
+                        packageName,
+                        evidence.uid,
+                        userId,
+                        evidence.source,
                     )
-                    if (selected == null && lookup.config != null && loggingEnabled) {
-                        HookLog.logPolicySkip(entryName, packageName, userId)
-                    }
-                    selected
-                },
-            )
+                }
+                val inspected = source.inspect(PackageIdentity(packageName, userId))
+                if (loggingEnabled) {
+                    HookLog.logSourceLookup(entryName, inspected)
+                }
+                val selected = ConfigSelection.selectConfigForSystemServerEntry(
+                    entryName,
+                    inspected.config,
+                )
+                if (selected == null && inspected.config != null && loggingEnabled) {
+                    HookLog.logPolicySkip(entryName, packageName, userId)
+                }
+                selected
+            }
+            val relayoutCandidates = if (EntryRoute.isRelayoutDispatch(entryName) ||
+                EntryRoute.isDisplayPolicyLayout(entryName)
+            ) {
+                RelayoutWindow.candidatePackages(entryName, contextObject, args)
+            } else {
+                null
+            }
+            val resolvedPackage = if (relayoutCandidates != null) {
+                ConfiguredPackage.resolveFromCandidates(relayoutCandidates, lookup)
+            } else {
+                ConfiguredPackage.resolveForEntry(
+                    entryName,
+                    contextObject,
+                    contextArgs,
+                    lookup,
+                )
+            }
             val packageName = resolvedPackage.packageName
             if (packageName == null) {
                 recordCallbackEvidence(
@@ -268,14 +286,16 @@ object HookCallback {
                     targetUserId,
                     before.actualWindowBounds,
                 )
-                recordCallbackEvidence(
-                    entryName,
-                    "mutation_attempt",
-                    packageName,
-                    targetUserId,
-                    before,
-                    "phase=pre, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
-                )
+                if (shouldRecordEvidence(entryName, "mutation_attempt")) {
+                    recordCallbackEvidence(
+                        entryName,
+                        "mutation_attempt",
+                        packageName,
+                        targetUserId,
+                        before,
+                        "phase=pre, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
+                    )
+                }
                 val changed = EnvironmentWrite.apply(
                     entryName,
                     before.configuration,
@@ -285,14 +305,16 @@ object HookCallback {
                     config,
                     targetUserId,
                 )
-                recordCallbackEvidence(
-                    entryName,
-                    "mutation_result",
-                    packageName,
-                    targetUserId,
-                    capture(contextObject, contextArgs),
-                    "phase=pre, changed=$changed, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
-                )
+                if (shouldRecordEvidence(entryName, "mutation_result")) {
+                    recordCallbackEvidence(
+                        entryName,
+                        "mutation_result",
+                        packageName,
+                        targetUserId,
+                        capture(contextObject, contextArgs),
+                        "phase=pre, changed=$changed, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
+                    )
+                }
                 if (changed) {
                     logViewportMarkerProbe(entryName, packageName, before, applyEnvironment, config)
                 }
@@ -344,29 +366,17 @@ object HookCallback {
                         MutationPolicy.shouldApplyMutationField(
                             entryName, MutationField.FONT_SCALE,
                         )
-                val attemptedFields = buildList {
-                    if (viewportAllowed) add("viewport")
-                    if (fontAllowed) add("font_scale")
-                }.ifEmpty {
-                    if (applyEnvironment != null &&
-                        ConfigSelection.hasSystemServerViewportOverride(config)
-                    ) {
-                        listOf("viewport_policy_denied")
-                    } else if (ConfigSelection.hasSystemServerFontOverride(config)) {
-                        listOf("font_scale_policy_denied")
-                    } else {
-                        listOf("none")
-                    }
-                }.joinToString("|")
                 val mutationAllowed = viewportAllowed || fontAllowed
-                recordCallbackEvidence(
-                    entryName,
-                    "mutation_attempt",
-                    packageName,
-                    targetUserId,
-                    after,
-                    "phase=post, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
-                )
+                if (shouldRecordEvidence(entryName, "mutation_attempt")) {
+                    recordCallbackEvidence(
+                        entryName,
+                        "mutation_attempt",
+                        packageName,
+                        targetUserId,
+                        after,
+                        "phase=post, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
+                    )
+                }
                 val mutationApplied = EnvironmentWrite.apply(
                     entryName,
                     after.configuration,
@@ -376,22 +386,38 @@ object HookCallback {
                     config,
                     targetUserId,
                 )
-                recordCallbackEvidence(
-                    entryName,
-                    "mutation_result",
-                    packageName,
-                    targetUserId,
-                    capture(contextObject, contextArgs),
-                    "phase=post, changed=$mutationApplied, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
-                )
+                if (shouldRecordEvidence(entryName, "mutation_result")) {
+                    recordCallbackEvidence(
+                        entryName,
+                        "mutation_result",
+                        packageName,
+                        targetUserId,
+                        capture(contextObject, contextArgs),
+                        "phase=post, changed=$mutationApplied, policy=${mutationPolicySummary(entryName, config, applyEnvironment)}",
+                    )
+                }
                 val hasMutationTarget = applyEnvironment != null ||
                         ConfigSelection.hasSystemServerFontOverride(config)
-                val status = MutationDiagnosticPolicy.outcome(
-                    hasMutationTarget,
-                    mutationAllowed,
-                    mutationApplied,
-                ).name.lowercase()
                 if (loggingEnabled) {
+                    val attemptedFields = buildList {
+                        if (viewportAllowed) add("viewport")
+                        if (fontAllowed) add("font_scale")
+                    }.ifEmpty {
+                        if (applyEnvironment != null &&
+                            ConfigSelection.hasSystemServerViewportOverride(config)
+                        ) {
+                            listOf("viewport_policy_denied")
+                        } else if (ConfigSelection.hasSystemServerFontOverride(config)) {
+                            listOf("font_scale_policy_denied")
+                        } else {
+                            listOf("none")
+                        }
+                    }.joinToString("|")
+                    val status = MutationDiagnosticPolicy.outcome(
+                        hasMutationTarget,
+                        mutationAllowed,
+                        mutationApplied,
+                    ).name.lowercase()
                     HookLog.logMutationOutcome(
                         entryName,
                         packageName,
@@ -450,6 +476,16 @@ object HookCallback {
         return self
     }
 
+    private fun shouldRecordEvidence(entryName: String?, stage: String): Boolean {
+        val captureAdvertised = RuntimeTransport.isCaptureAdvertised()
+        if (!RelayoutMutationEvidencePolicy.shouldEmit(captureAdvertised, entryName, stage)) {
+            return false
+        }
+        return captureAdvertised ||
+            DpisLog.isLogEnabled() ||
+            RuntimeHotPathEvents.isCaptureOpen()
+    }
+
     private fun recordCallbackEvidence(
         entryName: String?,
         stage: String,
@@ -467,13 +503,21 @@ object HookCallback {
         if (!emit) {
             return
         }
+        // The relayout stages bypass the capture marker so a relayout mutation stays
+        // observable, but with no capture and no logging enabled nothing consumes the
+        // evidence text. Build it only when a sink can actually record it.
+        if (!captureAdvertised && !DpisLog.isLogEnabled() &&
+            !RuntimeHotPathEvents.isCaptureOpen()
+        ) {
+            return
+        }
+        val evidence = "objects=${capturedSummary(captured)}, $detail"
         RuntimeHotPathEvents.event(
             packageName,
             "system_server",
             "system_server_callback",
             stage,
-            "entry=${entryName ?: "unknown"}, userId=${userId ?: "unknown"}, " +
-                    "objects=${capturedSummary(captured)}, $detail",
+            "entry=${entryName ?: "unknown"}, userId=${userId ?: "unknown"}, $evidence",
             "system_server",
         )
         HookLog.logRuntimeEvidence(
@@ -481,7 +525,7 @@ object HookCallback {
             stage,
             packageName,
             userId,
-            "objects=${capturedSummary(captured)}, $detail",
+            evidence,
             RelayoutMutationEvidencePolicy.requiresMarkerIndependentEmission(captureAdvertised),
         )
     }

@@ -5,6 +5,7 @@ import android.graphics.Rect
 import io.github.kwensiu.dpis.config.ConfigLookupDiagnostics
 import io.github.kwensiu.dpis.config.PerAppDisplayConfig
 import io.github.kwensiu.dpis.diagnostics.DpisLog
+import io.github.kwensiu.dpis.diagnostics.RuntimeHotPathEvents
 import io.github.kwensiu.dpis.diagnostics.device.RuntimeTransport
 import io.github.kwensiu.dpis.viewport.PerAppDisplayEnvironment
 import java.util.StringJoiner
@@ -24,6 +25,7 @@ object HookLog {
 
     @JvmStatic
     fun logHookDispatch(entryName: String?, methodName: String) {
+        if (!DpisLog.isLogEnabled()) return
         val message = "system_server hook dispatch: entry=" + safeToString(entryName) +
                 ", method=" + methodName
         if (logIfChanged(
@@ -38,6 +40,7 @@ object HookLog {
 
     @JvmStatic
     fun logHookConstructorDispatch(entryName: String?, constructorName: String) {
+        if (!DpisLog.isLogEnabled()) return
         val message = "system_server hook dispatch: entry=" + safeToString(entryName) +
                 ", constructor=" + constructorName
         if (logIfChanged(
@@ -146,8 +149,12 @@ object HookLog {
         if (!markerIndependent && !RuntimeTransport.isCaptureAdvertised()) {
             return
         }
-        val message = "DPIS_DIAG_HOTPATH sessionId=${RuntimeTransport.activeCorrelationId()} " +
-                "correlationId=${RuntimeTransport.activeCorrelationId()} " +
+        if (!DpisLog.isLogEnabled() && !RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
+        val correlationId = RuntimeTransport.activeCorrelationId()
+        val message = "DPIS_DIAG_HOTPATH sessionId=$correlationId " +
+                "correlationId=$correlationId " +
                 "entry=${entryName ?: "unknown"} plane=system_server route=system_server " +
                 "stage=$stage routeName=system_server_callback " +
                 "package=${packageName ?: "unknown"} userId=${userId ?: "unknown"} " +

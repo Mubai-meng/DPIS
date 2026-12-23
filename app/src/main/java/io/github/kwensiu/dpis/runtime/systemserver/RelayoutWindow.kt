@@ -2,6 +2,7 @@ package io.github.kwensiu.dpis.runtime.systemserver
 
 import android.content.pm.ActivityInfo
 import android.os.IBinder
+import android.view.WindowManager
 
 /**
  * The window a relayout dispatch is about, and whether that window may take a
@@ -39,6 +40,47 @@ object RelayoutWindow {
         return HotPathInspector.shouldInspectHotEntry(
             entryName, self, args, configuredPackages,
         )
+    }
+
+    @JvmStatic
+    fun ownerPackages(target: Any?): Set<String> = collect(target).ownerPackages
+
+    /**
+     * Direct package candidates for window layout hot paths. Only explicit owner
+     * fields (attrs, activity record, token, or arguments) are read; no recursive
+     * object-graph walk or toString fallback is performed here.
+     */
+    @JvmStatic
+    fun candidatePackages(
+        entryName: String?,
+        target: Any?,
+        args: List<*>?,
+    ): List<String> {
+        val relayout = EntryRoute.isRelayoutDispatch(entryName)
+        if (!relayout && !EntryRoute.isDisplayPolicyLayout(entryName)) {
+            return emptyList()
+        }
+        val candidates = LinkedHashSet<String>()
+        if (relayout) {
+            candidates.addAll(collect(target).ownerPackages)
+        }
+        if (candidates.isEmpty() && args != null) {
+            val maxArgs = minOf(args.size, MAX_CANDIDATE_ARGS)
+            for (index in 0 until maxArgs) {
+                val arg = args[index]
+                if (arg == null || arg === target || arg is String ||
+                    arg is Number || arg is Boolean || arg is Char
+                ) {
+                    continue
+                }
+                val owners = collect(arg).ownerPackages
+                if (owners.isNotEmpty()) {
+                    candidates.addAll(owners)
+                    break
+                }
+            }
+        }
+        return if (candidates.isEmpty()) emptyList() else ArrayList(candidates)
     }
 
     @JvmStatic
@@ -93,6 +135,12 @@ object RelayoutWindow {
                 return true
             }
         }
+        if (identity.ownerPackages.isNotEmpty()) {
+            // The resolved window already told us which package owns it. Running the
+            // text fallback here would call WindowState.toString() (a large allocation
+            // and linear configured-package scan) on every relayout of every window.
+            return false
+        }
         return HotPathInspector.shouldInspectHotEntry(
             "relayout-dispatch", target, emptyList<Any>(), configuredPackages,
         )
@@ -111,8 +159,8 @@ object RelayoutWindow {
         }
         val attrs = Reflection.readField(target, "mAttrs")
         val ownerPackages = LinkedHashSet<String>()
-        addCandidate(ownerPackages, directPackageName(target))
         addCandidate(ownerPackages, directPackageName(attrs))
+        addCandidate(ownerPackages, directPackageName(target))
         addCandidate(
             ownerPackages,
             directPackageName(Reflection.readField(target, "mActivityRecord")),
@@ -169,6 +217,10 @@ object RelayoutWindow {
         }
         if (target is ActivityInfo && PackageNames.isLikely(target.packageName)) {
             return target.packageName
+        }
+        if (target is WindowManager.LayoutParams) {
+            val packageName = target.packageName
+            return if (PackageNames.isLikely(packageName)) packageName else null
         }
         val packageName = Reflection.readField(target, "packageName")
         if (packageName is String && PackageNames.isLikely(packageName)) {
@@ -281,6 +333,8 @@ object RelayoutWindow {
 
     private fun readInt(target: Any?, fieldName: String): Int? =
         Reflection.readField(target, fieldName) as? Int
+
+    private const val MAX_CANDIDATE_ARGS = 12
 
     private class Identity(
         val ownerPackages: Set<String>,

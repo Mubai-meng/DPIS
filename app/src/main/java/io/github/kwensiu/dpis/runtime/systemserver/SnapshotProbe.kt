@@ -15,8 +15,9 @@ object SnapshotProbe {
         "frame", "mFrame", "displayFrame",
     )
     private val FRAME_NESTED_FIELD_NAMES = arrayOf(
-        "frames", "windowFrames", "clientWindowFrames", "outFrames", "result",
+        "frames", "windowFrames", "mWindowFrames", "clientWindowFrames", "outFrames", "result",
     )
+    private const val MAX_WALK_FIELDS = 32
     private val WINDOW_BOUNDS_FIELD_NAMES = arrayOf(
         "taskBounds", "taskFragmentBounds", "windowBounds",
     )
@@ -88,6 +89,7 @@ object SnapshotProbe {
                 return copyRect(value)
             }
         }
+        if (!canWalkFields(target, depth)) return null
         return walkFields(target, depth, ::findWindowBounds)
     }
 
@@ -118,6 +120,7 @@ object SnapshotProbe {
         Reflection.invokeConfigurationMethod(
             target, "getConfiguration",
         )?.let { return it }
+        if (!canWalkFields(target, depth)) return null
         return walkFields(target, depth, ::findConfiguration)
     }
 
@@ -141,6 +144,7 @@ object SnapshotProbe {
         if (fromMethod != null && fromMethod.javaClass.name == "android.view.DisplayInfo") {
             return fromMethod
         }
+        if (!canWalkFields(target, depth)) return null
         return walkFields(target, depth, ::findDisplayInfo)
     }
 
@@ -161,7 +165,16 @@ object SnapshotProbe {
             val nested = Reflection.readField(target, fieldName)
             findFrame(nested, depth + 1)?.let { return it }
         }
+        if (!canWalkFields(target, depth)) return null
         return walkFields(target, depth, ::findFrame)
+    }
+
+    private fun canWalkFields(target: Any, depth: Int): Boolean {
+        // Walk only shallow, compact containers. Framework objects such as
+        // WindowState/DisplayContent expose a large cyclic field graph; scanning
+        // them recursively on every relayout allocates and burns main-thread time.
+        if (depth > 1) return false
+        return Reflection.getAllFields(target.javaClass).size <= MAX_WALK_FIELDS
     }
 
     private fun <T> walkFields(target: Any, depth: Int, visit: (Any?, Int) -> T?): T? {

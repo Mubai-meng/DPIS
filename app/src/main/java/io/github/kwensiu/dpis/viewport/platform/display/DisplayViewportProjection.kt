@@ -40,6 +40,28 @@ import kotlin.concurrent.Volatile
 internal object DisplayViewportProjection {
     private const val DEFAULT_DISPLAY_ID = 0
 
+    // Display callbacks run on every getMetrics/getSize/getDisplayInfo read. Keep
+    // diagnostic detail construction out of that path unless a sink is active.
+    private inline fun recordViewportProbeIfEnabled(
+        targetPackageName: String?,
+        routeName: String?,
+        detail: () -> String,
+    ) {
+        if (DisplayHookDiagnostics.isHotPathDiagnosticsEnabled()) {
+            DisplayHookDiagnostics.recordViewportProbeAtMostEvery(targetPackageName, routeName, detail())
+        }
+    }
+
+    private inline fun recordViewportSkipIfEnabled(
+        targetPackageName: String?,
+        routeName: String?,
+        detail: () -> String,
+    ) {
+        if (DisplayHookDiagnostics.isHotPathDiagnosticsEnabled()) {
+            DisplayHookDiagnostics.recordViewportSkipAtMostEvery(targetPackageName, routeName, detail())
+        }
+    }
+
     @Volatile
     private var compatDisplayRoute: AppProcessDensityProjection.ViewportRouteContext? = null
 
@@ -249,22 +271,14 @@ internal object DisplayViewportProjection {
         try {
             val routeName = "display_metrics_override"
             val currentPackageName = resolveCurrentPackageName()
-            recordViewportProbeAtMostEvery(
-                targetPackageName,
-                routeName,
-                ("source=" + sourceTag
+            recordViewportProbeIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                         + ", " + RuntimeDiagnosticLogFingerprint.field()
-                        + ", callback=Display." + sourceTag)
-            )
+                        + ", callback=Display." + sourceTag) }
             if (!shouldApplyOverrideForPackage(targetPackageName, currentPackageName)) {
-                recordViewportSkipAtMostEvery(
-                    targetPackageName,
-                    routeName,
-                    ("source=" + sourceTag
+                recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                             + ", reason=package_mismatch_or_unresolved"
                             + ", targetPackage=" + safeValue(targetPackageName)
-                            + ", currentPackage=" + safeValue(currentPackageName))
-                )
+                            + ", currentPackage=" + safeValue(currentPackageName)) }
                 return
             }
             val effectivePackageName = WebApkRuntimeOwnerBridge.resolveEffectivePackage(
@@ -284,11 +298,7 @@ internal object DisplayViewportProjection {
                     metrics.heightPixels,
                 )
             ) {
-                recordViewportSkipAtMostEvery(
-                    targetPackageName,
-                    routeName,
-                    "source=$sourceTag, reason=system_server_owns_relative_viewport",
-                )
+                recordViewportSkipIfEnabled(targetPackageName, routeName) { "source=$sourceTag, reason=system_server_owns_relative_viewport" }
                 return
             }
             var override = resolvePackageScopedOverride(
@@ -299,11 +309,7 @@ internal object DisplayViewportProjection {
                     derivePackageScopedOverride(effectivePackageName, effectiveStore, metrics)
             }
             if (override == null) {
-                recordViewportSkipAtMostEvery(
-                    targetPackageName,
-                    routeName,
-                    "source=" + sourceTag + ", reason=no_package_scoped_override"
-                )
+                recordViewportSkipIfEnabled(targetPackageName, routeName) { "source=" + sourceTag + ", reason=no_package_scoped_override" }
                 return
             }
             val originalDensityDpi = metrics.densityDpi
@@ -347,14 +353,10 @@ internal object DisplayViewportProjection {
                     originalScaledDensity != metrics.scaledDensity ||
                     originalWidthPixels != metrics.widthPixels || originalHeightPixels != metrics.heightPixels
             if (!changed) {
-                recordViewportSkipAtMostEvery(
-                    targetPackageName,
-                    routeName,
-                    ("source=" + sourceTag + ", reason=stable_target"
+                recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag + ", reason=stable_target"
                             + ", widthPx=" + metrics.widthPixels
                             + ", heightPx=" + metrics.heightPixels
-                            + ", densityDpi=" + metrics.densityDpi)
-                )
+                            + ", densityDpi=" + metrics.densityDpi) }
                 return
             }
             val message = ("Display override(" + sourceTag + "): package="
@@ -392,22 +394,14 @@ internal object DisplayViewportProjection {
         }
         val routeName = "display_size_override"
         val currentPackageName = resolveCurrentPackageName()
-        recordViewportProbeAtMostEvery(
-            targetPackageName,
-            routeName,
-            ("source=" + sourceTag
+        recordViewportProbeIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                     + ", " + RuntimeDiagnosticLogFingerprint.field()
-                    + ", callback=Display." + sourceTag)
-        )
+                    + ", callback=Display." + sourceTag) }
         if (!shouldApplyOverrideForPackage(targetPackageName, currentPackageName)) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                ("source=" + sourceTag
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                         + ", reason=package_mismatch_or_unresolved"
                         + ", targetPackage=" + safeValue(targetPackageName)
-                        + ", currentPackage=" + safeValue(currentPackageName))
-            )
+                        + ", currentPackage=" + safeValue(currentPackageName)) }
             return
         }
         val effectivePackageName = WebApkRuntimeOwnerBridge.resolveEffectivePackage(
@@ -423,11 +417,7 @@ internal object DisplayViewportProjection {
             override = resolveCachedFallback(effectivePackageName, effectiveStore)
         }
         if (override == null) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                "source=" + sourceTag + ", reason=no_package_scoped_override"
-            )
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { "source=" + sourceTag + ", reason=no_package_scoped_override" }
             return
         }
         val originalX = point.x
@@ -444,12 +434,8 @@ internal object DisplayViewportProjection {
         point.x = surface[0]
         point.y = surface[1]
         if (originalX == point.x && originalY == point.y) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                ("source=" + sourceTag + ", reason=stable_target"
-                        + ", size=" + point.x + "x" + point.y)
-            )
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag + ", reason=stable_target"
+                        + ", size=" + point.x + "x" + point.y) }
             return
         }
         val message = ("Display override(" + sourceTag + "): package="
@@ -488,22 +474,14 @@ internal object DisplayViewportProjection {
         }
         val routeName = "display_info_override"
         val currentPackageName = resolveCurrentPackageName()
-        recordViewportProbeAtMostEvery(
-            targetPackageName,
-            routeName,
-            ("source=" + sourceTag
+        recordViewportProbeIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                     + ", " + RuntimeDiagnosticLogFingerprint.field()
-                    + ", callback=Display." + sourceTag)
-        )
+                    + ", callback=Display." + sourceTag) }
         if (!shouldApplyOverrideForPackage(targetPackageName, currentPackageName)) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                ("source=" + sourceTag
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag
                         + ", reason=package_mismatch_or_unresolved"
                         + ", targetPackage=" + safeValue(targetPackageName)
-                        + ", currentPackage=" + safeValue(currentPackageName))
-            )
+                        + ", currentPackage=" + safeValue(currentPackageName)) }
             return
         }
         val effectivePackageName = WebApkRuntimeOwnerBridge.resolveEffectivePackage(
@@ -519,11 +497,7 @@ internal object DisplayViewportProjection {
             override = resolveCachedFallback(effectivePackageName, effectiveStore)
         }
         if (override == null) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                "source=" + sourceTag + ", reason=no_package_scoped_override"
-            )
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { "source=" + sourceTag + ", reason=no_package_scoped_override" }
             return
         }
         // DisplayInfo is the physical display. Keep this callback's geometry.
@@ -535,13 +509,9 @@ internal object DisplayViewportProjection {
         var changed = false
         changed = changed or writeIntField(displayInfo, "logicalDensityDpi", override.densityDpi)
         if (!changed) {
-            recordViewportSkipAtMostEvery(
-                targetPackageName,
-                routeName,
-                ("source=" + sourceTag + ", reason=stable_target"
+            recordViewportSkipIfEnabled(targetPackageName, routeName) { ("source=" + sourceTag + ", reason=stable_target"
                         + ", logical=" + originalLogicalWidth + "x" + originalLogicalHeight
-                        + ", densityDpi=" + override.densityDpi)
-            )
+                        + ", densityDpi=" + override.densityDpi) }
             return
         }
         val message = ("Display override(" + sourceTag + "): package="

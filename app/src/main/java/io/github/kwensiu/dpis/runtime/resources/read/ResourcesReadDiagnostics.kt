@@ -90,6 +90,9 @@ internal object ResourcesReadDiagnostics {
      * these low-volume DPIS log lines in the diagnostic package.
      */
     fun recordDiagnosticCorrelation(packageName: String?, path: String) {
+        if (!RuntimeHotPathEvents.isCaptureOpen()) {
+            return
+        }
         if (Process.myTid() != Process.myPid()) {
             return
         }
@@ -189,6 +192,7 @@ internal object ResourcesReadDiagnostics {
     }
 
     internal fun logIfChanged(key: String?, message: String): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         if (key == null) {
             DpisLog.i(message)
             return true

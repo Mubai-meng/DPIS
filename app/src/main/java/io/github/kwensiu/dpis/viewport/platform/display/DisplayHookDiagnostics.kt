@@ -31,7 +31,16 @@ internal object DisplayHookDiagnostics {
         return true
     }
 
+    /**
+     * True when a probe or skip sample can be consumed by a log sink or capture.
+     * Callers gate detail-string construction on this so the display callbacks stay
+     * allocation-free while diagnostics are closed.
+     */
+    fun isHotPathDiagnosticsEnabled(): Boolean =
+        RuntimeHotPathEvents.isCaptureOpen() || DpisLog.isLogEnabled()
+
     fun logIfChanged(key: String, message: String): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         val previous = LAST_MESSAGES.put(key, message)
         if (message != previous) {
             DpisLog.i(message)
@@ -49,6 +58,7 @@ internal object DisplayHookDiagnostics {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isHotPathDiagnosticsEnabled()) return
         val sample = HOTPATH_SAMPLER.sample(
             RuntimeHotPathEvidenceSampler.Key("probe", routeName ?: "", detail ?: ""),
         ) { detail ?: "" }
@@ -73,6 +83,7 @@ internal object DisplayHookDiagnostics {
         routeName: String?,
         detail: String?,
     ) {
+        if (!isHotPathDiagnosticsEnabled()) return
         val sample = HOTPATH_SAMPLER.sample(
             RuntimeHotPathEvidenceSampler.Key("skip", routeName ?: "", detail ?: ""),
         ) { detail ?: "" }

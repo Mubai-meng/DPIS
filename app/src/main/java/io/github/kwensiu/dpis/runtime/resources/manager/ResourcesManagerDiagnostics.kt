@@ -12,6 +12,7 @@ internal object ResourcesManagerDiagnostics {
     private val sampler = RuntimeHotPathEvidenceSampler()
 
     fun logIfChanged(key: String?, message: String): Boolean {
+        if (!DpisLog.isLogEnabled()) return false
         if (key == null || messages.put(key, message) != message) {
             DpisLog.i(message)
             return true

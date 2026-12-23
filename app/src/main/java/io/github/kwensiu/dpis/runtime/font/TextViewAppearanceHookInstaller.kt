@@ -2,6 +2,7 @@ package io.github.kwensiu.dpis.runtime.font
 
 import android.content.Context
 import android.widget.TextView
+import io.github.kwensiu.dpis.diagnostics.DpisLog
 import io.github.kwensiu.dpis.diagnostics.RuntimeHotPathEvents
 import io.github.kwensiu.dpis.fonts.hookdomain.Arbitration.FontDomainPlan
 import io.github.kwensiu.dpis.runtime.hooks.HookBackend
@@ -96,9 +97,12 @@ try {
         } finally {
             RuntimeHotPathEvents.end(packageName, eventName, detail)
         }
-        ForceTextSizeDiagnostics.logIfChanged(
-            ForceTextSizeDiagnostics.buildFontLogKey(packageName, logKey),
-            "DPIS_FONT TextAppearance override: view=${thisObject.javaClass.name}, factor=$factor, percent=$targetPercent"
-        )
+        if (DpisLog.isLogEnabled()) {
+            ForceTextSizeDiagnostics.logIfChanged(
+                ForceTextSizeDiagnostics.buildFontLogKey(packageName, logKey),
+                "DPIS_FONT TextAppearance override: view=${thisObject.javaClass.name}, " +
+                    "factor=$factor, percent=$targetPercent"
+            )
+        }
     }
 }

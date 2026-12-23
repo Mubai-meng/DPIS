@@ -574,6 +574,27 @@ Historical implementation changes. Entry order is not an event chronology.
 
 ### Update Log
 
+- 2026-12-23: system_server hook hot paths no longer walk framework object graphs
+  per callback. User LogFox capture during gallery XDR/EDR viewing showed
+  system_server (PID 4921) background young GC 5-8 times per second freeing
+  55-150MB each (typically ~70MB), coinciding with `Skipped 336/454 frames` and
+  HWUI Davey durations of 2821ms/3800ms. The callback path could resolve
+  packages through `PackageNames.find` deep reflection and `toString` scans over
+  WindowState/DisplayPolicy/DisplayContent graphs, and `SnapshotProbe` walked
+  full field trees to depth 3-4 for every captured configuration/frame/display
+  info/window bounds. The fix bounds `PackageNames` traversal (node budget,
+  shallow field walk only for small objects, root-only text fallback, explicit
+  `mAttrs` owner), bounds `SnapshotProbe.walkFields` to shallow compact
+  containers, resolves relayout/display-policy-layout packages from explicit
+  window owner fields (`mAttrs`/activity record/token/arguments) without
+  `toString` scans, caches display-manager-info uid resolution per config
+  snapshot, removes reflection from `userIdFromUid`, caches the legacy runtime
+  property fallback snapshot for the existing 2s TTL, makes `ReflectionProbeCache`
+  hits allocation-free, and gates `RuntimeHotPathEvents.event` before building
+  diagnostic strings when no capture is open. Unit-tested on JVM
+  (`SystemServerHotPathAllocationTest`); device A/B or Perfetto re-capture is not
+  available in this environment.
+
 - 2026-07-02: `ForceTextSizeHookInstaller` TextView `setTextSize(float)`
   hot path no longer calls `Thread.currentThread().getStackTrace()` to detect
   forwarding from the `setTextSize(int, float)` overload. The check now uses

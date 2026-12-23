@@ -83,13 +83,14 @@ object WindowMetricsHookInstaller {
                     result,
                     invalidatedState,
                 )
-                val fingerprint = RuntimeDiagnosticLogFingerprint.field()
-                recordProbeAtMostEvery(
-                    packageName,
-                    "source=WindowMetrics.getBounds, $fingerprint, bounds=${result.width()}x${result.height()}",
-                )
-                val runtimeOwner = ProcessRuntimeSnapshotRegistry.forPackage(packageName)
-                    ?.viewport?.owner
+                if (hotPathDiagnosticsEnabled()) {
+                    val fingerprint = RuntimeDiagnosticLogFingerprint.field()
+                    recordProbeAtMostEvery(
+                        packageName,
+                        "source=WindowMetrics.getBounds, $fingerprint, bounds=${result.width()}x${result.height()}",
+                    )
+                }
+                val runtimeOwner = snapshot?.viewport?.owner
                 if (runtimeOwner != null) {
                     val scope = if (WindowBoundsState.matchesWindowMetrics(
                             packageName,
@@ -103,20 +104,18 @@ object WindowMetricsHookInstaller {
                     }
                     val decision = ViewportProjectionDecision.resolve(runtimeOwner, scope)
                     if (!decision.allowsDisplayWindowMetricsOverride) {
-                        recordSkipAtMostEvery(
-                            packageName,
+                        recordSkipAtMostEvery(packageName) {
                             "source=WindowMetrics.getBounds, reason=projection_decision_${decision.reason}, " +
-                                "owner=$runtimeOwner, scope=$scope",
-                        )
+                                "owner=$runtimeOwner, scope=$scope"
+                        }
                         return@Hooker result
                     }
                 }
                 if (!WindowFrameOverride.isEnabled()) {
-                    recordSkipAtMostEvery(
-                        packageName,
-                        "source=WindowMetrics.getBounds, reason=window_frame_override_disabled, "
-                                + "bounds=${result.width()}x${result.height()}",
-                    )
+                    recordSkipAtMostEvery(packageName) {
+                        "source=WindowMetrics.getBounds, reason=window_frame_override_disabled, " +
+                            "bounds=${result.width()}x${result.height()}"
+                    }
                     return@Hooker result
                 }
                 val override = snapshot?.let {
@@ -128,11 +127,10 @@ object WindowMetricsHookInstaller {
                     )?.virtualDisplayResult
                 }
                 if (override == null) {
-                    recordSkipAtMostEvery(
-                        packageName,
-                        "source=WindowMetrics.getBounds, reason=no_virtual_display_state, "
-                                + "bounds=${result.width()}x${result.height()}",
-                    )
+                    recordSkipAtMostEvery(packageName) {
+                        "source=WindowMetrics.getBounds, reason=no_virtual_display_state, " +
+                            "bounds=${result.width()}x${result.height()}"
+                    }
                     return@Hooker result
                 }
                 val newRect = Rect(
@@ -141,29 +139,31 @@ object WindowMetricsHookInstaller {
                     result.left + override.widthPx,
                     result.top + override.heightPx,
                 )
-                val sample = HOTPATH_SAMPLER.sample(
-                    RuntimeHotPathEvidenceSampler.Key(
-                        "applied",
-                        packageName,
-                        "${result.width()}x${result.height()}" +
-                            "->${newRect.width()}x${newRect.height()}",
-                    ),
-                ) {
-                    "source=WindowMetrics.getBounds, bounds=${result.width()}x${result.height()}" +
-                        "->${newRect.width()}x${newRect.height()}"
-                }
-                if (sample.emit) {
-                    val sampledDetail = sample.detail
-                    DpisLog.i(
-                        "WindowMetrics override: bounds=${result.width()}x${result.height()} -> " +
-                                "${newRect.width()}x${newRect.height()}, $sampledDetail",
-                    )
-                    RuntimeHotPathEvents.applied(
-                        packageName,
-                        "viewport",
-                        ROUTE_NAME,
-                        sampledDetail,
-                    )
+                if (hotPathDiagnosticsEnabled()) {
+                    val sample = HOTPATH_SAMPLER.sample(
+                        RuntimeHotPathEvidenceSampler.Key(
+                            "applied",
+                            packageName,
+                            "${result.width()}x${result.height()}" +
+                                "->${newRect.width()}x${newRect.height()}",
+                        ),
+                    ) {
+                        "source=WindowMetrics.getBounds, bounds=${result.width()}x${result.height()}" +
+                            "->${newRect.width()}x${newRect.height()}"
+                    }
+                    if (sample.emit) {
+                        val sampledDetail = sample.detail
+                        DpisLog.i(
+                            "WindowMetrics override: bounds=${result.width()}x${result.height()} -> " +
+                                    "${newRect.width()}x${newRect.height()}, $sampledDetail",
+                        )
+                        RuntimeHotPathEvents.applied(
+                            packageName,
+                            "viewport",
+                            ROUTE_NAME,
+                            sampledDetail,
+                        )
+                    }
                 }
                 newRect
             })
@@ -177,7 +177,11 @@ object WindowMetricsHookInstaller {
         HOTPATH_SAMPLER.resetForTest()
     }
 
+    private fun hotPathDiagnosticsEnabled(): Boolean =
+        RuntimeHotPathEvents.isCaptureOpen() || DpisLog.isLogEnabled()
+
     private fun recordProbeAtMostEvery(packageName: String?, detail: String) {
+        if (!hotPathDiagnosticsEnabled()) return
         val sample = HOTPATH_SAMPLER.sample(
             RuntimeHotPathEvidenceSampler.Key("probe", packageName ?: "", detail),
         ) { detail }
@@ -196,10 +200,12 @@ object WindowMetricsHookInstaller {
         }
     }
 
-    private fun recordSkipAtMostEvery(packageName: String?, detail: String) {
+    private fun recordSkipAtMostEvery(packageName: String?, detail: () -> String) {
+        if (!hotPathDiagnosticsEnabled()) return
+        val resolvedDetail = detail()
         val sample = HOTPATH_SAMPLER.sample(
-            RuntimeHotPathEvidenceSampler.Key("skip", packageName ?: "", detail),
-        ) { detail }
+            RuntimeHotPathEvidenceSampler.Key("skip", packageName ?: "", resolvedDetail),
+        ) { resolvedDetail }
         if (sample.emit) {
             val sampledDetail = sample.detail
             DpisLog.i(

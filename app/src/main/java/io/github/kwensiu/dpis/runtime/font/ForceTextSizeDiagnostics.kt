@@ -145,6 +145,7 @@ internal object ForceTextSizeDiagnostics {
     }
 
     internal fun logIfChanged(key: String?, message: String) {
+        if (!DpisLog.isLogEnabled()) return
         val previous = LAST_MESSAGES.put(key, message)
         if (message != previous) {
             DpisLog.i(message)

@@ -20,9 +20,28 @@ object ConfiguredPackage {
     class Resolved(
         @JvmField val packageName: String?,
         @JvmField val config: PerAppDisplayConfig?,
-        @JvmField val candidatePackagesSummary: String?,
+        candidatePackages: List<String>?,
+        candidatePackagesSummary: String?,
         @JvmField val fallbackFromPackage: String?,
-    )
+    ) {
+        private val lazyCandidates: List<String>? = candidatePackages
+        private val eagerSummary: String? = candidatePackagesSummary
+
+        // Candidate summaries are diagnostic text only. Building the joined string on
+        // every relayout/display-policy call allocated on a per-frame hot path even when
+        // logging was disabled, so the join is deferred until a log sink reads it.
+        val candidatePackagesSummary: String?
+            get() = eagerSummary ?: lazyCandidates?.let { candidates ->
+                if (candidates.isEmpty()) "none" else candidates.joinToString("|")
+            }
+
+        constructor(
+            packageName: String?,
+            config: PerAppDisplayConfig?,
+            candidatePackagesSummary: String?,
+            fallbackFromPackage: String?,
+        ) : this(packageName, config, null, candidatePackagesSummary, fallbackFromPackage)
+    }
 
     @JvmStatic
     fun resolve(self: Any?, args: List<*>?, lookup: Lookup?): Resolved =
@@ -35,6 +54,35 @@ object ConfiguredPackage {
         args: List<*>?,
         lookup: Lookup?,
     ): Resolved = resolve(self, args, lookup, allowsTextFallback(entryName))
+
+    /**
+     * Resolve a package from already-extracted owner candidates (window attrs,
+     * activity record, token, or layout arguments). The bounded direct extraction
+     * replaces the deep recursive object-graph walk [PackageNames.find] would
+     * otherwise run on every relayout / display-policy layout callback.
+     */
+    @JvmStatic
+    fun resolveFromCandidates(candidates: List<String>, lookup: Lookup?): Resolved {
+        if (candidates.isEmpty()) {
+            return Resolved(null, null, candidates, null, null)
+        }
+        val primaryPackage = candidates[0]
+        val primaryConfig = lookup?.find(primaryPackage)
+        if (primaryConfig != null || lookup == null) {
+            return Resolved(primaryPackage, primaryConfig, candidates, null, null)
+        }
+        for (index in 1 until candidates.size) {
+            val candidate = candidates[index]
+            if (Objects.equals(candidate, primaryPackage)) {
+                continue
+            }
+            val config = lookup.find(candidate)
+            if (config != null) {
+                return Resolved(candidate, config, candidates, null, primaryPackage)
+            }
+        }
+        return Resolved(primaryPackage, null, candidates, null, null)
+    }
 
     @JvmStatic
     fun resolve(
@@ -56,12 +104,12 @@ object ConfiguredPackage {
         }
         val candidateSummary = HookLog.describePackageCandidates(candidatePackages)
         if (lookup == null) {
-            return Resolved(primaryPackage, null, candidateSummary, null)
+            return Resolved(primaryPackage, null, null, candidateSummary, null)
         }
         if (primaryPackage != null) {
             val primaryConfig = lookup.find(primaryPackage)
             if (primaryConfig != null) {
-                return Resolved(primaryPackage, primaryConfig, candidateSummary, null)
+                return Resolved(primaryPackage, primaryConfig, null, candidateSummary, null)
             }
         }
         for (candidate in candidatePackages) {
@@ -70,10 +118,10 @@ object ConfiguredPackage {
             }
             val config = lookup.find(candidate)
             if (config != null) {
-                return Resolved(candidate, config, candidateSummary, primaryPackage)
+                return Resolved(candidate, config, null, candidateSummary, primaryPackage)
             }
         }
-        return Resolved(primaryPackage, null, candidateSummary, null)
+        return Resolved(primaryPackage, null, null, candidateSummary, null)
     }
 
     @JvmStatic
